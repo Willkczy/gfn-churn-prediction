@@ -69,7 +69,8 @@ gfn-churn-prediction/
 │   ├── dataset/               # Phase 3: Labeling, splitting, XGBoost/LSTM formatting
 │   ├── models/                # Phase 4: XGBoost (trained), LSTM + ensemble (in progress)
 │   ├── evaluation/            # SHAP analysis (planned)
-│   └── serving/               # Inference scripts (planned — Phase 6)
+│   ├── serving/               # Inference scripts (planned — Phase 6)
+│   └── paths.py               # Shared data/model folder locations
 ├── data/
 │   ├── raw/                   # Generated synthetic data (parquet, gitignored)
 │   └── processed/             # Weekly features + train/val/test splits (gitignored)
@@ -111,10 +112,10 @@ uv sync
 uv run python -m src.data_generation.run_all
 
 # Full scale (200K users, ~30M+ sessions) — for Spark practice
-SCALE=full uv run python -m src.data_generation.run_all
+uv run python -m src.data_generation.run_all --scale full
 ```
 
-Generated data is saved to `data/raw/` in Parquet format.
+Generated data is saved to `data/raw/` in Parquet format. `--seed` and `--output-dir` change the random seed and the target folder. The `SCALE` and `SEED` environment variables still work; a flag wins over its variable.
 
 ### Feature Engineering & Dataset Construction
 
@@ -125,12 +126,19 @@ Feature engineering uses PySpark and runs inside the Docker Spark dev container 
 python -m src.feature_engineering.pipeline
 ```
 
+The defaults are the container's paths; `--input-dir` and `--output-path` point it elsewhere.
+
 Dataset construction (labels, splits, model-ready formats) runs locally from the repo root:
 
 ```bash
 # Writes xgboost_/lstm_ train/val/test files to data/processed/
 uv run python -m src.dataset.pipeline
+
+# Checks weekly features and splits: PASS/FAIL per check, exit code 1 if any fails
+uv run python -m src.dataset.validate
 ```
+
+Both read `data/raw/` and `data/processed/` by default; `--raw-dir` and `--processed-dir` select other folders.
 
 You can also generate individual tables:
 
