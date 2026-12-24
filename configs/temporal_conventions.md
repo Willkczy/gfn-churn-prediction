@@ -46,8 +46,8 @@ source of the historical off-by-one decay bug (see §5).
 | Window | Calendar weeks | Purpose |
 |---|---|---|
 | Baseline   | 1–4  | Historical reference for trend features (`*_vs_baseline`, `*_wow_change` from week 1 perspective). Sessions here look "normal" for every persona. |
-| Observation | 5–8 | Features are computed here. About-to-churn users show progressive decay (factor 1.00 → 0.25). |
-| Prediction | 9–10 | Churn label window. `churn = 1` iff a user has zero sessions in weeks 9–10. About-to-churn users hit decay 0.0 by week 9. |
+| Observation | 5–8 | Features are computed here. About-to-churn users start to decay in week 6, 7 or 8 (see §3). |
+| Prediction | 9–10 | Churn label window. `churn = 1` iff a user has zero sessions in weeks 9–10. About-to-churn users reach their final decay level in week 9: 0.0, or 0.15–0.30 for partial churners. |
 | Buffer     | 11–12 | Reserved for retraining simulation in Phase 7. Not used in training or labeling. |
 
 ### Phase 2 internal `week_num`
@@ -72,26 +72,50 @@ This is the index baked into `wow_change` (`week_num=1` ⇒ null, no prior week 
 `generate_session_logs.py` applies a per-week decay factor to about_to_churn
 users. The implementation branches on **`calendar_week`** (see §1).
 
-| Calendar week | `decay_factor` | `duration_multiplier` | Effect |
-|---|---|---|---|
-| 1–5  | 1.00 | 1.00 | Normal — indistinguishable from `regular` persona |
-| 6    | 0.75 | 0.70 | Mild drop (mid-obs window) |
-| 7    | 0.50 | 0.55 | Clear drop |
-| 8    | 0.25 | 0.40 | Strong drop (end of obs window) |
-| 9–12 | 0.00 | 0.30 | Zero sessions — yields churn=1 in pred window |
+Since v2 (2026-12-24) each about_to_churn user draws their own decay profile:
 
-Formulas (from [generate_session_logs.py:160-166](../src/data_generation/generate_session_logs.py)):
+- **Onset week** — 6, 7 or 8, equally likely. v1 used week 6 for everyone.
+- **Final level** — 0.0 for 75% of them (full churners). The other 25% are
+  **partial churners**, with a floor drawn uniformly from 0.15–0.30.
+
+`decay_factor` by onset:
+
+| Calendar week | Onset 6 | Onset 7 | Onset 8 | Window |
+|---|---|---|---|---|
+| 1–5  | 1.00 | 1.00 | 1.00 | baseline + first obs week |
+| 6    | 0.75 | 1.00 | 1.00 | observation |
+| 7    | 0.50 | 0.75 | 1.00 | observation |
+| 8    | 0.25 | 0.50 | 0.75 | observation (last week) |
+| 9–12 | final level | final level | final level | prediction + buffer |
+
+A partial churner never drops below their floor, so with onset 6 and a floor above
+0.25 the week-8 factor is the floor. From week 9 the factor **jumps** to the final
+level whatever the onset. Continuing the 0.25 steps would leave late-onset users active
+in weeks 9–10, and they would not be labeled as churn.
+
+`duration_multiplier` is 0.70 in the onset week and drops 0.15 per week to a minimum
+of 0.30.
+
+Formulas (`_decay_multipliers` in
+[generate_session_logs.py](../src/data_generation/generate_session_logs.py)):
 
 ```python
-decay_factor = max(0.0, 1.0 - 0.25 * (calendar_week - 5))
-duration_multiplier = max(0.3, 0.7 - 0.15 * (calendar_week - 6))
+decay_factor = max(floor, 1.0 - 0.25 * (calendar_week - onset_week + 1))  # weeks < 9
+decay_factor = floor                                                      # weeks >= 9
+duration_multiplier = max(0.3, 0.7 - 0.15 * (calendar_week - onset_week))
 ```
 
-Exit-type distribution also shifts to "degraded" weights (more crash/disconnect/timeout) whenever decay is active.
+Exit-type distribution also shifts to "degraded" weights (more crash/disconnect/timeout) from the onset week on.
 
-**Expected churn rate**: about_to_churn = 15% of users. With decay-zero at
-week 9, ≈ 100% of about_to_churn users yield `churn = 1`, plus a small slice
-of casual users with naturally sparse activity. Total expected ≈ 15–18%.
+**Count noise is skipped when the weekly count is already 0.** In v1 the noise ran on
+those weeks too and gave a fully decayed user a ~15.9% chance per week of a "ghost"
+session. About 25% of about_to_churn users escaped the churn label that way (M1).
+
+**Expected churn rate:** full churners always yield `churn = 1`, about 15% × 75% = 11.2%
+of all users. The rest comes from casual users with naturally quiet fortnights and from
+partial churners whose sparse sessions happen to miss weeks 9–10. A count-only simulation
+made before generation gave about 12.9%, not counting the wider casual variance.
+Without partial churners it would be about 15.9%.
 
 ---
 
@@ -100,6 +124,7 @@ of casual users with naturally sparse activity. Total expected ≈ 15–18%.
 | Constant | File | Purpose |
 |---|---|---|
 | `OBS_START = 2024-01-01`, `OBS_WEEKS = 12` | [src/data_generation/generate_session_logs.py:7-8](../src/data_generation/generate_session_logs.py) | Full data window for generation |
+| `DECAY_ONSET_WEEKS = (6, 7, 8)`, `DECAY_END_WEEK = 9` | [src/data_generation/generate_session_logs.py](../src/data_generation/generate_session_logs.py) | Churn decay timeline (§3) |
 | `DATA_START = 2024-01-01` | notebooks `phase2_feature_engineering.ipynb`, `phase2_feature_engineering_pandas.ipynb` | Week-1 anchor for baseline features |
 | `BASELINE_END = OBS_START = 2024-01-29` | same notebooks | Split between baseline (wk 1–4) and obs (wk 5–8) |
 | `OBS_END = 2024-02-26` | same notebooks | End of obs window (= start of pred window) |
