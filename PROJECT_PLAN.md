@@ -86,7 +86,7 @@
   - [ ] SHAP feature importance on v2 (M5)
   - [ ] LSTM model (M6)
   - [ ] Ensemble — success: recall@precision≥0.75 beats XGBoost by ≥2pp (M7)
-- [ ] Phase 5: Experiment tracking (MLflow — pulled forward to before LSTM work, M3)
+- [x] Phase 5: Experiment tracking (MLflow — pulled forward to before LSTM work, M3)
 - [ ] Phase 6: AWS deployment
 - [ ] Phase 7: MLOps
 
@@ -134,7 +134,8 @@
 | 2026-07-05 | Docs/structure cleanup: README synced to actual state (roadmap ticks, stack status column, real tree), CLAUDE.md status refreshed, pyproject description filled, deleted orphan pre-split intermediates (`lstm_features.npz`, `xgboost_features.parquet`) | README advertised unbuilt components (tests/, workflows, terraform) and unchecked completed phases; orphans were referenced by no code. |
 | 2026-07-05 | M1 complete — churn-gap root cause is the unguarded count jitter at `generate_session_logs.py:185` (`max(0, int(rng.normal(weekly_count, 1)))`): fully-decayed weeks have ~15.9% odds of a ghost session, so 24.75% of about_to_churn users escape the churn label. Fix folded into M4, designed jointly with the partial-churner mechanic (CP1 decision). | Fixing the bug alone would raise churn to ~15.9% but make the data easier (escapees are the current hard cases). One regen cycle: bug guard + deliberate hardening land together. Findings independently verified against raw parquet. |
 | 2026-07-05 | M2 complete — added pytest suite (24 tests: labels, split, aggregation/reshape, evaluate, data-invariants), a row-count guard in `reshape_lstm`, ruff config + mechanical cleanup, and a GitHub Actions CI workflow (ruff + `pytest -m "not data"` on push/PR to develop/feature/**/chore/**) | Zero tests existed despite two prior silent-failure bugs (0-indexed decay bug, unanchored .gitignore rule). Safety net needed before the M4 regen so the hardening effect is verifiable, not just asserted. |
+| 2026-12-24 | M3 complete — MLflow 3.19 tracking via `src/models/tracking.py::log_run` (experiment `gfn-churn`, tag `data_version`), wired into the XGBoost notebook; v1 baseline backfilled as `data_version=v1-easy` | Kept the local file store decided on 2026-07-05. MLflow 3.x puts that store in maintenance mode and blocks it by default, so `log_run` sets `MLFLOW_ALLOW_FILE_STORE=true`; moving to SQLite is an open question for the owner. |
 
 ---
 
-*Last updated: 2026-07-05*
+*Last updated: 2026-12-24*

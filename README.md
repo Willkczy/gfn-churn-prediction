@@ -12,11 +12,11 @@ This project recreates and extends a real-world churn prediction system original
 - **Realistic synthetic data**: 3.5M+ streaming sessions generated with persona-driven behavior, dynamic causal relationships (e.g., poor streaming quality → early session termination), and injected noise/outliers
 - **42 engineered features** (flat per-user format) from session patterns, engagement decay, streaming quality, game diversity, playtime volatility, and payment behavior — plus a 4-week sequential tensor (38 features/week) for the LSTM
 - **SHAP-based explainability** to translate model insights into actionable product retention strategies *(in progress — Phase 4)*
-- **Full MLOps on AWS** *(planned — Phases 5–7)*: SageMaker deployment, CI/CD via GitHub Actions, model monitoring with Evidently AI, infrastructure as code with Terraform
+- **Full MLOps on AWS** *(planned — Phases 6–7)*: SageMaker deployment, CI/CD via GitHub Actions, model monitoring with Evidently AI, infrastructure as code with Terraform
 
 ## Architecture
 
-Target architecture — stages through dataset construction and XGBoost training are built; MLflow, AWS deployment, and monitoring are planned (Phases 5–7).
+Target architecture — stages through dataset construction, XGBoost training, and local MLflow tracking are built; AWS deployment and monitoring are planned (Phases 6–7).
 
 ```
 Synthetic Data ──→ PySpark Feature ──→ Dataset ──→ Model Training ──→ AWS Deployment
@@ -51,7 +51,7 @@ Data generation supports two scales — `small` (50K users) for fast development
 | ML Training | XGBoost, scikit-learn | ✅ Baseline trained |
 | ML Training | PyTorch (LSTM), ensemble | 🔨 In progress |
 | Explainability | SHAP | 🔨 In progress |
-| Experiment Tracking | MLflow | Planned (Phase 5) |
+| Experiment Tracking | MLflow (local file store) | ✅ Implemented |
 | Containerization | Docker | ✅ Spark dev environment |
 | Model Serving | AWS SageMaker | Planned (Phase 6) |
 | Testing | pytest, ruff | ✅ Implemented |
@@ -74,6 +74,7 @@ gfn-churn-prediction/
 │   ├── raw/                   # Generated synthetic data (parquet, gitignored)
 │   └── processed/             # Weekly features + train/val/test splits (gitignored)
 ├── models/                    # Trained model artifacts + metrics (gitignored)
+├── mlruns/                    # MLflow runs (gitignored)
 ├── notebooks/                 # Phase-by-phase EDA, development, and validation notebooks
 ├── configs/                   # Canonical docs: data design, feature spec, temporal conventions
 ├── tests/                     # Unit tests (pytest) + data-invariant checks (marked `data`)
@@ -141,6 +142,21 @@ uv run python -m src.data_generation.generate_subscription_events
 uv run python -m src.data_generation.generate_payments
 ```
 
+### Experiment Tracking
+
+Training runs are logged to a local MLflow store in `mlruns/` (experiment `gfn-churn`). Each run is tagged with `data_version`, so results on different generations of the synthetic data can be told apart. Run from the repo root:
+
+```bash
+# Browse runs at http://127.0.0.1:5000 (Ctrl+C to stop)
+MLFLOW_ALLOW_FILE_STORE=true uv run mlflow ui
+
+# One-time: log the saved XGBoost v1 baseline without retraining.
+# Run it before re-executing notebooks/phase4_xgboost.ipynb, which overwrites those files.
+uv run python -m src.models.backfill_v1
+```
+
+MLflow 3.x refuses to open a local file store unless `MLFLOW_ALLOW_FILE_STORE=true` is set. Training code sets it automatically; the `mlflow ui` command needs it spelled out. MLflow also sends anonymous usage data by default; set `MLFLOW_DISABLE_TELEMETRY=true` to turn that off.
+
 ### Tests & Lint
 
 ```bash
@@ -155,7 +171,7 @@ uv run pytest -m "not data"       # unit tests only (what CI runs)
 - [x] **Phase 2** — Feature engineering with PySpark
 - [x] **Phase 3** — Dataset construction (labeling, train/val/test split)
 - [ ] **Phase 4** — Model training (XGBoost baseline trained; SHAP, LSTM, ensemble in progress)
-- [ ] **Phase 5** — Experiment tracking with MLflow
+- [x] **Phase 5** — Experiment tracking with MLflow
 - [ ] **Phase 6** — AWS deployment (SageMaker, S3, ECR)
 - [ ] **Phase 7** — MLOps (CI/CD, monitoring, drift detection, auto-retraining)
 
