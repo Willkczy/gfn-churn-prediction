@@ -75,7 +75,7 @@ users. The implementation branches on **`calendar_week`** (see §1).
 Since v2 (2026-12-24) each about_to_churn user draws their own decay profile:
 
 - **Onset week** — 6, 7 or 8, equally likely. v1 used week 6 for everyone.
-- **Final level** — 0.0 for 75% of them (full churners). The other 25% are
+- **Final level** — 0.0 for 70% of them (full churners). The other 30% are
   **partial churners**, with a floor drawn uniformly from 0.15–0.30.
 
 `decay_factor` by onset:
@@ -111,11 +111,11 @@ Exit-type distribution also shifts to "degraded" weights (more crash/disconnect/
 those weeks too and gave a fully decayed user a ~15.9% chance per week of a "ghost"
 session. About 25% of about_to_churn users escaped the churn label that way (M1).
 
-**Expected churn rate:** full churners always yield `churn = 1`, about 15% × 75% = 11.2%
+**Expected churn rate:** full churners always yield `churn = 1`, about 15% × 70% = 10.4%
 of all users. The rest comes from casual users with naturally quiet fortnights and from
-partial churners whose sparse sessions happen to miss weeks 9–10. A count-only simulation
-made before generation gave about 12.9%, not counting the wider casual variance.
-Without partial churners it would be about 15.9%.
+partial churners whose sparse sessions happen to miss weeks 9–10. The first v2
+generation gave 12.9%; the estimate after the one allowed adjustment is 13.6% (see
+`data_design.md`, "v2 Hardening").
 
 ---
 

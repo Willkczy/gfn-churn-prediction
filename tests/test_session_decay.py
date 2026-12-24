@@ -9,6 +9,7 @@ from src.data_generation.generate_session_logs import (
     DECAY_ONSET_WEEKS,
     OBS_START,
     PARTIAL_CHURNER_FLOOR,
+    PARTIAL_CHURNER_SHARE,
     _decay_multipliers,
     _generate_hot_weeks,
     draw_decay_profiles,
@@ -64,7 +65,7 @@ def test_decay_profiles_match_the_design_shares():
     assert onset_share.to_numpy() == pytest.approx(1 / 3, abs=0.02)
 
     partial = profiles.loc[profiles["decay_floor"] > 0, "decay_floor"]
-    assert len(partial) / len(profiles) == pytest.approx(0.25, abs=0.02)
+    assert len(partial) / len(profiles) == pytest.approx(PARTIAL_CHURNER_SHARE, abs=0.02)
     assert partial.between(*PARTIAL_CHURNER_FLOOR).all()
 
 

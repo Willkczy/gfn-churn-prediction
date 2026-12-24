@@ -30,8 +30,8 @@ are **1-indexed calendar weeks**. The full decay table is in
 
 - Each user starts to decay in week 6, 7 or 8 (equally likely). The session factor drops
   0.25 per week from then on.
-- **Full churners** (75%): factor 0.00 from week 9 → no sessions → `churn = 1`.
-- **Partial churners** (25%): the factor stops at a floor of 0.15–0.30, so they keep sparse
+- **Full churners** (70%): factor 0.00 from week 9 → no sessions → `churn = 1`.
+- **Partial churners** (30%): the factor stops at a floor of 0.15–0.30, so they keep sparse
   sessions in weeks 9–10 and most of them are labeled `churn = 0`.
 - `duration_multiplier` = max(0.3, 0.7 − 0.15 × (`calendar_week` − onset week))
 - Exit type shifts from [85% normal, 5% crash, 7% disconnect, 3% timeout] to **[70% normal, 12% crash, 13% disconnect, 5% timeout]** from the onset week on
@@ -75,7 +75,7 @@ These create realistic sequential dependencies — important for LSTM:
 | about_to_churn | (5, 2) | (80, 25) | 0.6 | 0.5 |
 
 Sessions/week is drawn once per user and clamped to at least 1. Each week then adds noise
-with σ = 1, unless the user has fully decayed that week.
+(σ = 2 for casual, 1 for everyone else), unless the user has fully decayed that week.
 
 ## Subscription & Payment Patterns
 
@@ -115,17 +115,19 @@ with σ = 1, unless the user has fully decayed that week.
 
 ## v2 Hardening
 
-What changed from v1, as approved at CHECKPOINT 2 (2026-12-24):
+What changed from v1. Round 1 is the proposal approved at CHECKPOINT 2 (2026-12-24);
+round 2 is the one allowed adjustment and is what the code generates now.
 
-| Parameter | v1 | v2 |
-|---|---|---|
-| Decay onset | week 6 for everyone | week 6, 7 or 8 |
-| Final decay level | 0.0 for everyone | 0.0 for 75%, 0.15–0.30 for 25% (partial churners) |
-| Casual sessions/week (μ, σ) | (2, 1) | (2, 2) |
-| Exit weights while decaying (normal/crash/disconnect/timeout) | 50/18/22/10% | 70/12/13/5% |
-| Count noise on fully decayed weeks | applied (M1 bug) | skipped |
+| Parameter | v1 | Round 1 | Round 2 |
+|---|---|---|---|
+| Decay onset | week 6 for everyone | week 6, 7 or 8 | same |
+| Partial churners (final level 0.15–0.30 instead of 0.0) | none | 25% | **30%** |
+| Casual sessions/week (μ, σ between users) | (2, 1) | (2, 2) | same |
+| Casual count noise σ from week to week | 1 | 1 | **2** |
+| Exit weights while decaying (normal/crash/disconnect/timeout) | 50/18/22/10% | 70/12/13/5% | same |
+| Count noise on fully decayed weeks | applied (M1 bug) | skipped | same |
 
-The plan left three details open. They were settled before generation:
+The plan left three details open. They were settled before round 1 was generated:
 
 - **Weeks 9+ for late onset:** the factor jumps to its final level in week 9. Only then do
   full churners with onset 7–8 have no sessions in the prediction window.
@@ -155,3 +157,20 @@ Rules fixed in advance:
   churners, casual frequency variance, exit-type weights, and the count-noise guard.
 - Test data is scored once per generated dataset, at the final evaluation. Thresholds and the
   choice of adjustment look at train/val only.
+
+### Round 1 result and the adjustment
+
+Round 1 missed the churn band: **12.88%** (6,440 of 50,000). Its val ROC-AUC was 0.968,
+almost the same as v1 (0.972). The adjustment was chosen from round 1 train/val results only,
+and written down before round 1 was scored on test and before round 2 was generated:
+
+- **Casual week-to-week noise σ 1 → 2.** The proposal wants casual users with naturally quiet
+  fortnights. The wider σ between users barely did that (casual churn 3.3% → 3.8%), because
+  the clamp at 1 session/week cuts off the low end.
+- **Partial churners 25% → 30%.** More users who fade like churners but are labeled 0.
+
+Estimate for round 2, from reweighting round 1 val predictions: churn 13.6%, val ROC-AUC
+about 0.958. **The AUC band is not expected to be met.** Within the approved parameters, even
+extreme values that keep churn at 13% or more were estimated at 0.937 or higher. The reason is
+the disconnect count and frame-drop rate of decaying users, which still identify the
+about_to_churn persona (val ROC-AUC 0.997 for persona) and are outside the approved scope.

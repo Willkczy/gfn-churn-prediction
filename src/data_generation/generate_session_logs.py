@@ -11,24 +11,28 @@ OBS_WEEKS = 12
 PERSONA_PROFILES = {
     "hardcore": {
         "sessions_per_week": (14, 3),
+        "weekly_count_sigma": 1,
         "session_duration_min": (150, 40),
         "peak_hour_ratio": 0.5,
         "weekend_ratio": 0.4,
     },
     "regular": {
         "sessions_per_week": (6, 2),
+        "weekly_count_sigma": 1,
         "session_duration_min": (90, 30),
         "peak_hour_ratio": 0.6,
         "weekend_ratio": 0.5,
     },
     "casual": {
         "sessions_per_week": (2, 2),  # v2: sigma 1 -> 2, see "v2 hardening" below
+        "weekly_count_sigma": 2,  # v2: 1 -> 2
         "session_duration_min": (40, 15),
         "peak_hour_ratio": 0.7,
         "weekend_ratio": 0.6,
     },
     "about_to_churn": {
         "sessions_per_week": (5, 2),
+        "weekly_count_sigma": 1,
         "session_duration_min": (80, 25),
         "peak_hour_ratio": 0.6,
         "weekend_ratio": 0.5,
@@ -60,7 +64,8 @@ EXIT_WEIGHTS_DEGRADED = [0.70, 0.12, 0.13, 0.05]  # v2: softened from [0.50, 0.1
 #      inside the observation window (calendar weeks 5-8).
 #   2. Partial churners decay to a small nonzero floor instead of 0.0. They look like
 #      churners but keep sparse sessions in weeks 9-10, so most are labeled churn=0.
-#   3. Casual users vary more in session frequency (sigma 1 -> 2, PERSONA_PROFILES).
+#   3. Casual users vary more in session frequency, both between users and from week to
+#      week (sigma 1 -> 2 for each, PERSONA_PROFILES), so more have quiet fortnights.
 #   4. Exit types shift less while a user decays (EXIT_WEIGHTS_DEGRADED).
 #   5. Bug fix: the weekly count noise no longer creates sessions in a week that has
 #      decayed to exactly zero. In v1, ~25% of churners escaped the label that way.
@@ -68,7 +73,7 @@ EXIT_WEIGHTS_DEGRADED = [0.70, 0.12, 0.13, 0.05]  # v2: softened from [0.50, 0.1
 DECAY_ONSET_WEEKS = (6, 7, 8)  # 1-indexed calendar weeks, equally likely (v1: always 6)
 DECAY_PER_WEEK = 0.25
 DECAY_END_WEEK = 9  # start of the prediction window: decay is complete from here on
-PARTIAL_CHURNER_SHARE = 0.25  # share of about_to_churn users
+PARTIAL_CHURNER_SHARE = 0.30  # share of about_to_churn users
 PARTIAL_CHURNER_FLOOR = (0.15, 0.30)  # uniform range of the final decay factor
 
 # Decay profiles use their own random stream. Drawing them from the session stream would
@@ -247,7 +252,7 @@ def _generate_user_sessions(
         # Count noise. Skipped for a fully decayed week: noise around zero would create
         # sessions for a user who has already left (the M1 churn-gap bug).
         if weekly_count > 0:
-            weekly_count = max(0, int(rng.normal(weekly_count, 1)))
+            weekly_count = max(0, int(rng.normal(weekly_count, profile["weekly_count_sigma"])))
 
         for _ in range(weekly_count):
             # --- Bad experience carry-over: chance to skip this session ---
