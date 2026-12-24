@@ -1,18 +1,19 @@
 """End-to-end Phase 3 pipeline.
 
 Reads:
-  - data/processed/weekly_features.parquet (Phase 2 output)
-  - data/raw/users.parquet
-  - data/raw/session_logs.parquet
+  - <processed-dir>/weekly_features.parquet (Phase 2 output)
+  - <raw-dir>/users.parquet
+  - <raw-dir>/session_logs.parquet
 
 Writes:
-  - data/processed/xgboost_{train,val,test}.parquet
-  - data/processed/lstm_{train,val,test}.npz
+  - <processed-dir>/xgboost_{train,val,test}.parquet
+  - <processed-dir>/lstm_{train,val,test}.npz
 
-Run:
-  python -m src.dataset.pipeline
+Run (the directories default to the repo's data/raw and data/processed):
+  uv run python -m src.dataset.pipeline [--raw-dir DIR] [--processed-dir DIR]
 """
 
+import argparse
 import os
 from pathlib import Path
 
@@ -71,5 +72,20 @@ def run(
     print(f"Saved 6 split files to {processed_dir}/")
 
 
+def main(argv: list[str] | None = None) -> None:
+    parser = argparse.ArgumentParser(description="Build the train/val/test datasets.")
+    parser.add_argument(
+        "--raw-dir", type=Path, default=RAW_DIR, help="default: %(default)s"
+    )
+    parser.add_argument(
+        "--processed-dir",
+        type=Path,
+        default=PROCESSED_DIR,
+        help="holds weekly_features.parquet; splits are written here (default: %(default)s)",
+    )
+    args = parser.parse_args(argv)
+    run(raw_dir=args.raw_dir, processed_dir=args.processed_dir)
+
+
 if __name__ == "__main__":
-    run()
+    main()

@@ -5,9 +5,11 @@ Mirrors `notebooks/phase2_feature_engineering.ipynb`. The notebook stays as
 the exploratory artifact; this module is the canonical pipeline used by
 Phase 3 and downstream modeling.
 
-Run inside the Spark dev container:
-    python -m src.feature_engineering.pipeline
+Run inside the Spark dev container (the defaults are the container's paths):
+    python -m src.feature_engineering.pipeline [--input-dir DIR] [--output-path PATH]
 """
+
+import argparse
 
 from pyspark.sql import DataFrame, SparkSession
 
@@ -100,5 +102,21 @@ def run(
     spark.stop()
 
 
+def main(argv: list[str] | None = None) -> None:
+    parser = argparse.ArgumentParser(description="Compute weekly features with Spark.")
+    parser.add_argument(
+        "--input-dir",
+        default=DEFAULT_INPUT_DIR,
+        help="folder with the five raw parquet files (default: %(default)s)",
+    )
+    parser.add_argument(
+        "--output-path",
+        default=DEFAULT_OUTPUT_PATH,
+        help="weekly_features.parquet to write, overwritten (default: %(default)s)",
+    )
+    args = parser.parse_args(argv)
+    run(input_dir=args.input_dir, output_path=args.output_path)
+
+
 if __name__ == "__main__":
-    run()
+    main()

@@ -1,5 +1,16 @@
+"""Generate the five raw tables.
+
+Run:
+  uv run python -m src.data_generation.run_all --scale small --seed 42
+
+The `SCALE` and `SEED` environment variables still work as a fallback; a flag wins
+over its variable.
+"""
+
+import argparse
 import os
 import time
+from pathlib import Path
 
 import pyarrow as pa
 import pyarrow.parquet as pq
@@ -8,14 +19,11 @@ from src.data_generation.generate_game_catalog import generate_game_catalog
 from src.data_generation.generate_payments import generate_payments
 from src.data_generation.generate_session_logs import generate_session_logs
 from src.data_generation.generate_subscription_events import generate_subscription_events
-from src.data_generation.generate_users import generate_users
+from src.data_generation.generate_users import SCALE, generate_users
 from src.paths import RAW_DIR
 
 
-def main():
-    scale = os.environ.get("SCALE", "small")
-    seed = int(os.environ.get("SEED", "42"))
-    output_dir = RAW_DIR
+def run(scale: str, seed: int, output_dir: str | Path = RAW_DIR) -> None:
     os.makedirs(output_dir, exist_ok=True)
 
     print(f"=== GFN Churn Data Generation (scale={scale}, seed={seed}) ===\n")
@@ -69,6 +77,35 @@ def main():
         if f.endswith(".parquet"):
             size_mb = os.path.getsize(os.path.join(output_dir, f)) / 1024 / 1024
             print(f"  {f:40s} {size_mb:>8.1f} MB")
+
+
+def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description="Generate the synthetic raw tables.")
+    parser.add_argument(
+        "--scale",
+        choices=list(SCALE),
+        default=os.environ.get("SCALE", "small"),
+        help="number of users to generate (env fallback: SCALE; default: small)",
+    )
+    parser.add_argument(
+        "--seed",
+        type=int,
+        default=os.environ.get("SEED", "42"),
+        help="random seed (env fallback: SEED; default: 42)",
+    )
+    parser.add_argument(
+        "--output-dir", type=Path, default=RAW_DIR, help="default: %(default)s"
+    )
+    args = parser.parse_args(argv)
+    # argparse checks `choices` only for values typed as flags, not for defaults.
+    if args.scale not in SCALE:
+        parser.error(f"SCALE={args.scale!r} is not one of {list(SCALE)}")
+    return args
+
+
+def main(argv: list[str] | None = None) -> None:
+    args = parse_args(argv)
+    run(scale=args.scale, seed=args.seed, output_dir=args.output_dir)
 
 
 if __name__ == "__main__":
