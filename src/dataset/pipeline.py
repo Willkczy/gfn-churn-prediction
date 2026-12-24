@@ -14,21 +14,21 @@ Run:
 """
 
 import os
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
+
+from src.paths import PROCESSED_DIR, RAW_DIR
 
 from .aggregation import aggregate_xgboost, reshape_lstm
 from .labels import compute_churn_labels
 from .split import stratified_split
 
-DEFAULT_RAW_DIR = "data/raw"
-DEFAULT_PROCESSED_DIR = "data/processed"
-
 
 def run(
-    raw_dir: str = DEFAULT_RAW_DIR,
-    processed_dir: str = DEFAULT_PROCESSED_DIR,
+    raw_dir: str | Path = RAW_DIR,
+    processed_dir: str | Path = PROCESSED_DIR,
 ) -> None:
     weekly_features = pd.read_parquet(f"{processed_dir}/weekly_features.parquet")
     users = pd.read_parquet(f"{raw_dir}/users.parquet", columns=["user_id"])

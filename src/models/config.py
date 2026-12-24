@@ -5,16 +5,10 @@ were chosen by the rationale documented at the top of each model module —
 update the docstring there if you tune them.
 """
 
-from pathlib import Path
+# Re-exported: the modules in src/models/ import their paths from this config.
+from src.paths import MLRUNS_DIR, MODELS_DIR, PROCESSED_DIR  # noqa: F401
 
 SEED = 42
-
-# Resolve repo root from this file's location so paths work regardless
-# of the caller's cwd (notebook in notebooks/, script in repo root, etc.).
-REPO_ROOT = Path(__file__).resolve().parents[2]
-PROCESSED_DIR = REPO_ROOT / "data" / "processed"
-MODELS_DIR = REPO_ROOT / "models"
-MLRUNS_DIR = REPO_ROOT / "mlruns"
 
 # Which generation of the synthetic data is currently in data/. Logged as an
 # MLflow tag so runs on different data are never compared by accident.

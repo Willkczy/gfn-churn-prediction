@@ -9,12 +9,13 @@ from src.data_generation.generate_payments import generate_payments
 from src.data_generation.generate_session_logs import generate_session_logs
 from src.data_generation.generate_subscription_events import generate_subscription_events
 from src.data_generation.generate_users import generate_users
+from src.paths import RAW_DIR
 
 
 def main():
     scale = os.environ.get("SCALE", "small")
     seed = int(os.environ.get("SEED", "42"))
-    output_dir = os.path.join("data", "raw")
+    output_dir = RAW_DIR
     os.makedirs(output_dir, exist_ok=True)
 
     print(f"=== GFN Churn Data Generation (scale={scale}, seed={seed}) ===\n")
