@@ -7,7 +7,8 @@ e.g. in CI where data is never generated.
 import pandas as pd
 import pytest
 
-from src.models.config import PROCESSED_DIR
+from src.dataset.validate import CHECKS, load_datasets
+from src.paths import PROCESSED_DIR
 
 _SPLITS = ("train", "val", "test")
 _XGB_FILES = {s: PROCESSED_DIR / f"xgboost_{s}.parquet" for s in _SPLITS}
@@ -49,3 +50,15 @@ def test_no_persona_column_in_xgboost_files():
     for path in _XGB_FILES.values():
         df = pd.read_parquet(path)
         assert "persona" not in df.columns, f"{path.name} leaks the persona column"
+
+
+@pytest.fixture(scope="module")
+def datasets():
+    return load_datasets()
+
+
+@skip_if_no_data
+@pytest.mark.parametrize("name", CHECKS)
+def test_validation_check(datasets, name):
+    """Same checks as `python -m src.dataset.validate`, one test each."""
+    CHECKS[name](datasets)
