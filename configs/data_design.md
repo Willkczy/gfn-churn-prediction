@@ -106,3 +106,22 @@ These create realistic sequential dependencies — important for LSTM:
 - Resolution distribution varies by tier (free mostly 720p/1080p, ultimate mostly 1440p/4K)
 
 **Implication for modeling**: Noise means the model can't rely on clean thresholds. Hot weeks affect all users equally, so week-over-week changes during hot weeks are less informative — baseline comparison features help compensate.
+
+## v2 Hardening — pre-registered acceptance bands
+
+Written and committed on 2026-12-24, **before** any v2 data was generated
+(IMPLEMENTATION_PLAN.md M4, CHECKPOINT 2 approved by the owner the same day).
+
+| Measure | Band |
+|---|---|
+| Overall churn rate (all users) | **13–18%** |
+| Retrained XGBoost (`xgboost_v2`, unchanged `XGB_PARAMS`) test ROC-AUC | **0.85–0.93** |
+
+Rules fixed in advance:
+
+- If either measure is outside its band, the generation parameters may be adjusted **once**.
+  Both sets of numbers are kept. If the second result is still outside, stop and report.
+- The adjustment may only use the parameters approved at CHECKPOINT 2: decay onset, partial
+  churners, casual frequency variance, exit-type weights, and the count-noise guard.
+- Test data is scored once per generated dataset, at the final evaluation. Thresholds and the
+  choice of adjustment look at train/val only.
