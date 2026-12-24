@@ -14,6 +14,12 @@ SEED = 42
 REPO_ROOT = Path(__file__).resolve().parents[2]
 PROCESSED_DIR = REPO_ROOT / "data" / "processed"
 MODELS_DIR = REPO_ROOT / "models"
+MLRUNS_DIR = REPO_ROOT / "mlruns"
+
+# Which generation of the synthetic data is currently in data/. Logged as an
+# MLflow tag so runs on different data are never compared by accident.
+# "v1-easy" = pre-hardening data; M4 regenerates and changes this value.
+DATA_VERSION = "v1-easy"
 
 # ---------------------------------------------------------------------------
 # XGBoost
