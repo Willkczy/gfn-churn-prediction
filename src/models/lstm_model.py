@@ -59,6 +59,11 @@ class ChurnLSTM(nn.Module):
 
 
 def seed_everything(seed: int) -> None:
+    """Seed every random source and force deterministic torch operations.
+
+    The number of threads still matters: it changes the order of floating-point sums, so the
+    last digits can differ. `notebooks/phase4_lstm.ipynb` trains with one thread per model.
+    """
     random.seed(seed)
     np.random.seed(seed)
     torch.manual_seed(seed)
@@ -144,6 +149,7 @@ def train_lstm(
     model.eval()
     fit_info = {
         "seed": seed,
+        "torch_threads": torch.get_num_threads(),
         "best_epoch": best_epoch,
         "epochs_run": len(history),
         "pos_weight": pos_weight,
