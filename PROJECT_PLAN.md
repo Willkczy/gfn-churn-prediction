@@ -85,7 +85,7 @@
   - [x] Tests + CI safety net before data regen (M2)
   - [x] Harden data generation v2 + regen + retrain XGBoost v2 (M4) — churn 13.62% (in band), test AUC 0.9400 (band 0.85–0.93 **missed**; accepted as is by the owner at CHECKPOINT 3, which is a waiver, not a pass)
   - [x] SHAP feature importance on v2 (M5) — `src/evaluation/shap_analysis.py`, notebook section 3
-  - [ ] LSTM model (M6)
+  - [x] LSTM model (M6) — `src/models/lstm_model.py`, `notebooks/phase4_lstm.ipynb`, five fixed seeds; test AUC 0.9522, PR-AUC 0.716 (models/lstm_v1_*), on the v2 data whose AUC band was missed
   - [ ] Ensemble — success: recall@precision≥0.75 beats XGBoost by ≥2pp (M7)
 - [x] Phase 5: Experiment tracking (MLflow — pulled forward to before LSTM work, M3)
 - [ ] Phase 6: AWS deployment
@@ -100,8 +100,8 @@
 | subscription_events | 38,538 | 0.5 MB |
 | payments | 239,048 | 2.3 MB |
 
-**Current branch**: `feature/phase4-shap` (stacked on `data/harden-generation-v2`)
-**Next Step**: IMPLEMENTATION_PLAN.md M6 (LSTM) on the v2 data, whose test AUC missed its band (0.9400, band 0.85–0.93).
+**Current branch**: `feature/phase4-lstm` (stacked on `feature/phase4-shap`)
+**Next Step**: IMPLEMENTATION_PLAN.md M7 (ensemble) on the v2 data, whose test AUC missed its band (0.9400, band 0.85–0.93). Open question for the owner first: neither model holds precision 0.75 on test at its val threshold (see the M6 row in the decision log).
 
 ---
 
@@ -143,6 +143,7 @@
 | 2026-12-25 | v2 round 2 is the final generation: churn 13.62% (in band), XGBoost v2 test ROC-AUC 0.9400 (band 0.85–0.93 missed). Stopped as pre-registered; no further tuning. Round 1 metrics kept as `xgboost_v2_round1` (local file and MLflow) | One adjustment was allowed and it is used. Remaining giveaway is the disconnect count and frame-drop rate of decaying users, outside the approved scope. |
 | 2026-12-25 | M4 CHECKPOINT 3 — the owner accepts the v2 data as it is and lets M5–M7 continue. The AUC band is still **missed** (test 0.9400, bootstrap 95% range 0.934–0.946, band 0.85–0.93). No new generation, no feature changes, no retraining to lower the AUC | Owner's decision after seeing the numbers. It is a waiver, not a pass, and every result built on v2 has to say so. |
 | 2026-12-25 | M5 complete — SHAP on XGBoost v2, computed on val. `disconnect_rate` is the most used feature (19.8% of total mean abs SHAP). Volume and decay features lead as a group (55.1%); disconnects, frame drops and bad exits together are 35.7%. Those four make up 45% of what separates about_to_churn from everyone else in the score, and 68% against casual users | They are the most used signal but not a necessary one: a refit without them still singles out about_to_churn (AUC 0.980, was 0.991) and val churn AUC goes from 0.952 to 0.940. Within about_to_churn the score cannot tell churners apart (AUC 0.509). |
+| 2026-12-25 | M6 complete — LSTM trained with the planned hyperparameters, no search, on v2 (AUC band missed, waived). Five seeds (42, 0, 1, 2, 3) instead of three, by the owner's decision, committed before training; seed 42 is the saved `lstm_v1`. Test: ROC-AUC 0.9522 (XGBoost v2 0.9400), PR-AUC 0.716 (0.645), recall at the val threshold for precision ≥ 0.75: 0.768 (0.603) | Test precision at those thresholds is 0.720 and 0.711, so neither model holds 0.75: about_to_churn users churn 76.4% of the time in val but 73.5% in test, and no model can tell churners apart within that group. Most of the LSTM's gain comes from seeing each week: XGBoost on the same weekly values matches its val recall (0.766 and 0.765, five-seed means). |
 
 ---
 
