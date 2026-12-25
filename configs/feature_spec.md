@@ -84,7 +84,7 @@ across both formats (a user in xgboost_train is also in lstm_train).
 - `data/processed/xgboost_{train,val,test}.parquet` — flat, 35K / 7.5K / 7.5K rows
 - `data/processed/lstm_{train,val,test}.npz` — arrays: `X`, `y`, `user_ids`, `feature_names`
 
-Churn rate is ~12.2% in each split (stratification preserved).
+Churn rate is ~13.6% in each split (stratification preserved).
 
 ## Design Decisions
 - `wow_change` features: week 1 = null (no prior week to compare)

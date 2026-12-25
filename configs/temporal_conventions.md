@@ -114,7 +114,7 @@ session. About 25% of about_to_churn users escaped the churn label that way (M1)
 **Expected churn rate:** full churners always yield `churn = 1`, about 15% × 70% = 10.4%
 of all users. The rest comes from casual users with naturally quiet fortnights and from
 partial churners whose sparse sessions happen to miss weeks 9–10. The first v2
-generation gave 12.9%; the estimate after the one allowed adjustment is 13.6% (see
+generation gave 12.9%; after the one allowed adjustment it is 13.6% (see
 `data_design.md`, "v2 Hardening").
 
 ---

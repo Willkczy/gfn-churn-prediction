@@ -174,3 +174,23 @@ about 0.958. **The AUC band is not expected to be met.** Within the approved par
 extreme values that keep churn at 13% or more were estimated at 0.937 or higher. The reason is
 the disconnect count and frame-drop rate of decaying users, which still identify the
 about_to_churn persona (val ROC-AUC 0.997 for persona) and are outside the approved scope.
+
+### Final result: churn band met, AUC band missed
+
+| | v1 | Round 1 | Round 2 (current) | Band |
+|---|---|---|---|---|
+| Churn rate | 12.23% | 12.88% | **13.62%** | 13–18% ✅ |
+| Test ROC-AUC | 0.9688 | 0.9712 | **0.9400** | 0.85–0.93 ❌ |
+| Test PR-AUC | 0.7090 | 0.7726 | 0.6448 | |
+| Val ROC-AUC | 0.9720 | 0.9679 | 0.9517 | |
+| Val recall at precision ≥ 0.75 | 0.881 | 0.857 | 0.626 | |
+| Val ROC-AUC when the score is used to guess about_to_churn | 0.9994 | 0.9969 | 0.9907 | |
+
+The adjustment is used up, so generation stops here (CHECKPOINT 3 is the owner's call).
+Churn by persona in round 2: about_to_churn 75.0% (full churners 100%, partial 17.9%),
+casual 8.0%, regular 0.2%, hardcore 0%.
+
+What still gives the answer away: decaying users average 1.5 disconnects per session against
+0.3 for everyone else, and drop about 5× as many frames. Neither was in the approved scope.
+Retraining without the four disconnect, frame-drop and exit-type columns lowers val ROC-AUC
+from 0.952 to 0.940.

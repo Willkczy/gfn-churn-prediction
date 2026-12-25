@@ -34,7 +34,7 @@ The pipeline generates 5 relational tables simulating a cloud gaming streaming s
 | Table | Description | Rows (small) | Key Characteristics |
 |---|---|---|---|
 | `users` | User profiles with demographic info | 50K | 4 behavioral personas, Taiwan county regions |
-| `session_logs` | Streaming session records | 3.55M | Causal quality→duration impact, noise injection |
+| `session_logs` | Streaming session records | 3.56M | Causal quality→duration impact, noise injection |
 | `game_catalog` | Game metadata | 200 | Popularity power law distribution |
 | `subscription_events` | Plan changes (upgrade/downgrade/cancel) | 38.7K | Temporally-biased toward churn patterns |
 | `payments` | Transaction records | 238.9K | Persona-driven failure/refund rates |
@@ -159,7 +159,7 @@ Training runs are logged to a local MLflow store in `mlruns/` (experiment `gfn-c
 MLFLOW_ALLOW_FILE_STORE=true uv run mlflow ui
 
 # One-time: log the saved XGBoost v1 baseline without retraining.
-# Run it before re-executing notebooks/phase4_xgboost.ipynb, which overwrites those files.
+# It reads models/xgboost_v1*, which the notebook no longer writes (it now trains xgboost_v2).
 uv run python -m src.models.backfill_v1
 ```
 
