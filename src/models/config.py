@@ -62,8 +62,16 @@ LSTM_TRAIN_PARAMS: dict = {
 LSTM_SEEDS: tuple[int, ...] = (SEED, 0, 1, 2, 3)
 
 # ---------------------------------------------------------------------------
+# Ensemble
+# ---------------------------------------------------------------------------
+# Candidate shares of XGBoost in the weighted average. 0.0 is the LSTM alone, 1.0 XGBoost alone.
+ENSEMBLE_WEIGHTS: tuple[float, ...] = (0.0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0)
+
+# ---------------------------------------------------------------------------
 # Evaluation
 # ---------------------------------------------------------------------------
 # Pre-registered on 2026-07-05 (IMPLEMENTATION_PLAN.md, M7): models are compared on
 # recall at this precision, with the threshold chosen on val.
 PRECISION_FLOOR = 0.75
+# Same criterion: on test, the ensemble's recall has to beat XGBoost v2's by this much.
+MIN_RECALL_GAIN = 0.02
