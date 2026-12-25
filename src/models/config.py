@@ -12,8 +12,8 @@ SEED = 42
 
 # Which generation of the synthetic data is currently in data/. Logged as an
 # MLflow tag so runs on different data are never compared by accident.
-# "v1-easy" = pre-hardening data; M4 regenerates and changes this value.
-DATA_VERSION = "v1-easy"
+# "v1-easy" = pre-hardening data; "v2-hardened" = regenerated in M4 (2026-12-24).
+DATA_VERSION = "v2-hardened"
 
 # ---------------------------------------------------------------------------
 # XGBoost

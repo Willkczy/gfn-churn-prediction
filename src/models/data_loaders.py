@@ -99,7 +99,7 @@ def class_imbalance_ratio(y: np.ndarray | pd.Series) -> float:
     """Return `neg / pos` — the multiplier for XGBoost `scale_pos_weight`
     or PyTorch `BCEWithLogitsLoss(pos_weight=...)`.
 
-    With churn rate ~12.2% this lands around 7.2.
+    With churn rate ~13.6% this lands around 6.3.
     """
     y_arr = np.asarray(y)
     pos = int((y_arr == 1).sum())
