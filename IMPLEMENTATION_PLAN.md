@@ -372,6 +372,10 @@ Report the outcome either way — a negative result gets written up honestly.
 > The ensemble (`w` = 0.1) is almost the LSTM alone, and a 2pp gain is smaller than what a new XGBoost
 > seed produces. All of it is on v2, which missed its AUC band (waived at CP3). Details:
 > `docs/phase4_results.md`.
+>
+> Re-checked independently on 2026-12-25: the numbers reproduce and the outcome stands. Both ranges cover
+> the draw of test users only; the val-chosen thresholds behind the +16.6pp are fragile (see "Independent
+> check" in `docs/phase4_results.md`).
 
 ---
 
