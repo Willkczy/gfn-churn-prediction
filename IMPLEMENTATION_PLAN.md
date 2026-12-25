@@ -263,6 +263,19 @@ informed by M1 findings. Starting proposal (adjust with M1 evidence):
 **CHECKPOINT 3:** report v2 metrics vs acceptance bands. User approves before Phase 4
 modeling continues on the new data.
 
+> **STATUS: DONE, ONE BAND MISSED (2026-12-25). CP3 decision: owner accepts the v2 data as
+> it is and lets M5–M7 continue.** This is a waiver by the owner, not a pass.
+>
+> | Measure | Band | Result | |
+> |---|---|---|---|
+> | Overall churn rate | 13–18% | 13.62% | met |
+> | XGBoost v2 test ROC-AUC | 0.85–0.93 | **0.9400** (bootstrap 95% range 0.934–0.946) | **missed** (above the upper limit) |
+>
+> The owner had seen these numbers when deciding. What follows from the decision:
+> - No new data generation, no feature changes, and no retraining to push the AUC down.
+> - Every later record, document and result based on v2 must say that the AUC band was
+>   missed. Never describe v2 as having passed its acceptance bands.
+
 ---
 
 ## M5 — SHAP feature importance (on v2 baseline)
@@ -458,7 +471,7 @@ Nothing in this milestone runs before this checkpoint.
 | M1 | ✅ Done 2026-07-05 — root cause: unguarded count-noise at `generate_session_logs.py:185`; fix folded into M4 | CP1 passed |
 | M2 | Tests + CI + README sync | — |
 | M3 | MLflow early | — |
-| M4 | Harden data + regen + retrain XGBoost v2 | CP2: params before code; CP3: metrics after |
+| M4 | Done 2026-12-25, **AUC band missed** (test 0.9400, band 0.85–0.93); churn 13.62% in band | CP2 passed; CP3: owner waived the AUC miss, M5–M7 may continue on v2 |
 | M5 | SHAP on v2 | — |
 | M6 | LSTM | — |
 | M7 | Ensemble, pre-registered recall@P≥0.75 test | CP4: outcome → user |
