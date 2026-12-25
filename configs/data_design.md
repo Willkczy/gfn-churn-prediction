@@ -186,7 +186,8 @@ about_to_churn persona (val ROC-AUC 0.997 for persona) and are outside the appro
 | Val recall at precision ≥ 0.75 | 0.881 | 0.857 | 0.626 | |
 | Val ROC-AUC when the score is used to guess about_to_churn | 0.9994 | 0.9969 | 0.9907 | |
 
-The adjustment is used up, so generation stops here (CHECKPOINT 3 is the owner's call).
+The adjustment is used up, so generation stops here. At CHECKPOINT 3 (2026-12-25) the owner
+accepted this version and let M5–M7 continue. That is a waiver: **the AUC band stays missed.**
 Churn by persona in round 2: about_to_churn 75.0% (full churners 100%, partial 17.9%),
 casual 8.0%, regular 0.2%, hardcore 0%.
 
@@ -194,3 +195,17 @@ What still gives the answer away: decaying users average 1.5 disconnects per ses
 0.3 for everyone else, and drop about 5× as many frames. Neither was in the approved scope.
 Retraining without the four disconnect, frame-drop and exit-type columns lowers val ROC-AUC
 from 0.952 to 0.940.
+
+### What the v2 model uses (SHAP, M5)
+
+Measured on val; details in `notebooks/phase4_xgboost.ipynb`, section 3.
+
+- `disconnect_rate` is the most used feature. Together with frame drops and bad exits it makes up
+  35.7% of total mean |SHAP|; volume and decay features make up 55.1%.
+- Those four columns are 45% of what separates about_to_churn from everyone else in the score,
+  and 68% against casual users.
+- The signal is redundant. A refit without the four columns still singles out about_to_churn
+  (AUC 0.980, was 0.991), and removing `disconnect_rate` alone leaves val churn AUC at 0.951.
+- The payment and subscription signals described above barely register: `has_downgraded`,
+  `tier_changes_count` and `failed_payment_count` are close to zero, and every cancellation is
+  dated after the observation window.

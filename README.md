@@ -11,7 +11,7 @@ This project recreates and extends a real-world churn prediction system original
 - **Dual-model framework**: XGBoost for interpretable feature analysis + LSTM for capturing sequential behavior patterns across 4-week windows
 - **Realistic synthetic data**: 3.5M+ streaming sessions generated with persona-driven behavior, dynamic causal relationships (e.g., poor streaming quality → early session termination), and injected noise/outliers
 - **42 engineered features** (flat per-user format) from session patterns, engagement decay, streaming quality, game diversity, playtime volatility, and payment behavior — plus a 4-week sequential tensor (38 features/week) for the LSTM
-- **SHAP-based explainability** to translate model insights into actionable product retention strategies *(in progress — Phase 4)*
+- **SHAP-based explainability** to translate model insights into actionable product retention strategies *(SHAP on the XGBoost baseline is done; it describes synthetic data, so the insights are about the model, not real users)*
 - **Full MLOps on AWS** *(planned — Phases 6–7)*: SageMaker deployment, CI/CD via GitHub Actions, model monitoring with Evidently AI, infrastructure as code with Terraform
 
 ## Architecture
@@ -50,7 +50,7 @@ Data generation supports two scales — `small` (50K users) for fast development
 | Feature Engineering | PySpark (Docker Spark cluster) | ✅ Implemented |
 | ML Training | XGBoost, scikit-learn | ✅ Baseline trained |
 | ML Training | PyTorch (LSTM), ensemble | 🔨 In progress |
-| Explainability | SHAP | 🔨 In progress |
+| Explainability | SHAP | ✅ XGBoost baseline |
 | Experiment Tracking | MLflow (local file store) | ✅ Implemented |
 | Containerization | Docker | ✅ Spark dev environment |
 | Model Serving | AWS SageMaker | Planned (Phase 6) |
@@ -68,7 +68,7 @@ gfn-churn-prediction/
 │   ├── feature_engineering/   # Phase 2: PySpark feature pipeline (runs in the Spark dev container)
 │   ├── dataset/               # Phase 3: Labeling, splitting, XGBoost/LSTM formatting
 │   ├── models/                # Phase 4: XGBoost (trained), LSTM + ensemble (in progress)
-│   ├── evaluation/            # SHAP analysis (planned)
+│   ├── evaluation/            # SHAP analysis
 │   ├── serving/               # Inference scripts (planned — Phase 6)
 │   └── paths.py               # Shared data/model folder locations
 ├── data/
@@ -178,7 +178,7 @@ uv run pytest -m "not data"       # unit tests only (what CI runs)
 - [x] **Phase 1** — Synthetic data generation (v0.1.0)
 - [x] **Phase 2** — Feature engineering with PySpark
 - [x] **Phase 3** — Dataset construction (labeling, train/val/test split)
-- [ ] **Phase 4** — Model training (XGBoost baseline trained; SHAP, LSTM, ensemble in progress)
+- [ ] **Phase 4** — Model training (XGBoost baseline trained and explained with SHAP; LSTM, ensemble in progress). The hardened v2 data missed its difficulty target: test AUC 0.9400, planned 0.85–0.93
 - [x] **Phase 5** — Experiment tracking with MLflow
 - [ ] **Phase 6** — AWS deployment (SageMaker, S3, ECR)
 - [ ] **Phase 7** — MLOps (CI/CD, monitoring, drift detection, auto-retraining)
