@@ -29,12 +29,18 @@ precision ≥ 0.75, frozen before test.
 
 | | XGBoost v2 | LSTM v1 | Ensemble v1 |
 |---|---|---|---|
-| ROC-AUC | 0.9400 | **0.9522** | 0.9519 |
-| PR-AUC | 0.6448 | **0.7157** | 0.7097 |
-| Recall | 0.603 | 0.768 | **0.769** |
+| ROC-AUC | 0.9400 | 0.9522 | 0.9519 |
+| PR-AUC | 0.6448 | 0.7157 | 0.7097 |
+| Recall | 0.603 | 0.768 | 0.769 |
 | Precision | 0.711 | 0.720 | 0.717 |
 
 Ensemble score = 0.1 × XGBoost + 0.9 × LSTM. The weight was chosen on val from 0.0, 0.1, …, 1.0.
+
+No cell is marked as best: the LSTM and ensemble columns differ by less than their noise (recall by
+one user). `lstm_v1` is one of five seeds and the one with the highest test PR-AUC. On test the five
+range over ROC-AUC 0.945–0.953, PR-AUC 0.648–0.716 (mean 0.699) and recall 0.683–0.780 (mean 0.748),
+from `notebooks/phase4_lstm.ipynb`. All five are above XGBoost v2, the weakest (seed 0) by 0.003
+PR-AUC and 8.0 recall points.
 
 - **No model holds 0.75 on test.** They mostly flag `about_to_churn` users and cannot tell who in that
   group really churns. The group's churn rate limits the precision: 76.4% in val, 73.5% in test.
@@ -90,6 +96,38 @@ lead comes from its inputs, not from reading the weeks in order.
   outcome of both parts was predictable from those scores.
 - Only the saved models were compared on test. The other ensemble seeds were scored on val only.
 - The scores are not calibrated: do not read them as churn probabilities.
+
+## Independent check (2026-12-25)
+
+A second session recomputed this page from the saved prediction files with separate code, refitted the
+XGBoost seeds and retrained the five LSTMs. Every number above reproduces (the LSTM predictions bit for
+bit). Weights, thresholds, early stopping and the LSTM scaler use train and val only. **The outcome
+stands**: no weight from 0.0 to 1.0 and no LSTM seed holds 0.75 on test. Scripts and output are in
+`scratch/verify7/` (local, not committed). Four statements above say more than the numbers carry:
+
+- **The ranges under "Outcome" cover the draw of test users only**, with the thresholds held fixed. The
+  thresholds are the fragile part. Every model's precision is flat at the churn rate of
+  `about_to_churn` (val 76.4%, all 50,000 users 75.0%), so "highest recall with precision ≥ 0.75" sits
+  on an edge. Resampling the val users moves XGBoost v2's val recall between 0.00 and 0.77 and the
+  LSTM's between 0.30 and 0.82 (95% ranges; std 0.17 and 0.16). On five held-out folds of train the
+  same XGBoost scores between 0.00 and 0.67, and at most 0.05 in the two folds where the group churns
+  least (73.8% and 74.3%). The seed table holds the val users fixed and shows a std of 0.04.
+- **So +16.6 points is the gap between two frozen thresholds, not a stable estimate.** On val, the
+  LSTM's lead over XGBoost v2 (+15.9) has a resampling range of −25 to +36 points; for the five-seed
+  mean lead it is −22 to +28. The ensemble's five-seed lead over XGBoost ranges from −3 to +34. What does
+  not depend on a threshold is steadier: all five LSTM seeds have higher test ROC-AUC and PR-AUC than
+  XGBoost v2, four of them clearly.
+- **About half of the 3-point precision miss is the draw of the test split.** The group churns 73.5% in
+  test, about one standard deviation below the all-user rate. At 75.0% the three models would have a
+  test precision of 0.73–0.74: still below 0.75, by 1–2 points.
+- **"Cannot tell who in that group really churns" describes these models, not the data.** Group members
+  with at most 2 sessions a week in weeks 1–4 churn 87% of the time, the others 73% (train; val 87%
+  and 75%). XGBoost fitted inside the group reaches ROC-AUC 0.53 on val. The saved models do not use
+  this (0.51–0.53 on val; XGBoost v2 0.44 on test), and XGBoost with 100 or 300 trees does not either
+  (0.50, 0.49). Whether it could lift precision past 0.75 was not tried; it would be a new iteration
+  after the test scores were seen.
+
+The check read the test predictions and labels again, for the numbers above. It selected nothing.
 
 ## Reproduce
 
