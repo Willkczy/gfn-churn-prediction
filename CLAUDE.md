@@ -5,7 +5,8 @@ GFN Churn Prediction — end-to-end ML pipeline predicting user churn on a cloud
 
 ## Current Status
 - **Phases 1–3** complete and merged to `develop`: data generation (v0.1.0-phase1), PySpark feature engineering (PR #1), dataset construction (PR #2)
-- **Phase 4** (model training): in progress — data hardened to v2 and XGBoost v2 trained (test AUC 0.940; v1 was 0.969), SHAP done, LSTM trained (test AUC 0.952, PR-AUC 0.716 against 0.645); ensemble pending
+- **Phase 4** (model training): models done, waiting for the owner at CHECKPOINT 4 — data hardened to v2 and XGBoost v2 trained (test AUC 0.940; v1 was 0.969), SHAP done, LSTM trained (test AUC 0.952, PR-AUC 0.716 against 0.645), ensemble built
+- The pre-registered M7 criterion was **not met**: ensemble test precision 0.717, needs 0.75 (recall +16.6pp over XGBoost v2, needs 2pp). Never report it as passed — see `docs/phase4_results.md`
 - Execution follows `IMPLEMENTATION_PLAN.md` (milestones M1–M11 with user checkpoints); background in `DEVELOPMENT_PLAN.md`
 - Known issue: v2 churn rate (13.6%) is inside its 13–18% band, but test AUC (0.9400) **missed** the 0.85–0.93 band. The owner accepted v2 anyway at CHECKPOINT 3 (2026-12-25) and M5–M7 continue on it; never report v2 as having passed — see `configs/data_design.md`, "v2 Hardening"
 
@@ -23,11 +24,13 @@ GFN Churn Prediction — end-to-end ML pipeline predicting user churn on a cloud
 - `configs/feature_spec.md` — feature definitions and output-format spec
 - `notebooks/phase4_xgboost.ipynb` — EDA + XGBoost training + SHAP
 - `notebooks/phase4_lstm.ipynb` — LSTM training (five fixed seeds) and comparison with XGBoost v2
+- `notebooks/phase4_ensemble.ipynb` — ensemble, five-seed comparison on val, and the M7 criterion on test
+- `docs/phase4_results.md` — Phase 4 outcome: comparison table, seed variation, SHAP insights
 - `notebooks/phase2_feature_engineering_pandas.ipynb` — pandas equivalent of the Spark pipeline, for learning/reference
 - `src/data_generation/` — Phase 1 generators (50K users, 3.56M sessions)
 - `src/feature_engineering/` — Phase 2 PySpark pipeline (runs in the Spark dev container)
 - `src/dataset/` — Phase 3 labels, split, XGBoost/LSTM formatting
-- `src/models/` — Phase 4 config, loaders, evaluator, XGBoost, LSTM; ensemble to come
+- `src/models/` — Phase 4 config, loaders, evaluator, XGBoost, LSTM, ensemble
 - `src/evaluation/` — SHAP analysis for the tree models
 - `data/raw/`, `data/processed/`, `models/` — generated artifacts (gitignored, regenerable)
 

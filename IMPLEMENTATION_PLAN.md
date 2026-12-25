@@ -362,6 +362,17 @@ Report the outcome either way — a negative result gets written up honestly.
 **CHECKPOINT 4:** present the criterion outcome. User decides whether Phase 4 closes
 (merge + tag `v0.4.0-phase4`) or one more iteration is warranted.
 
+> **STATUS: DONE, CRITERION NOT MET (2026-12-25). CP4 is open**, nothing is merged or tagged.
+>
+> | Part of the criterion (test, threshold frozen on val) | Needed | Result | |
+> |---|---|---|---|
+> | Ensemble precision | ≥ 0.75 | **0.717** (bootstrap 95% range 0.691–0.744) | **missed** |
+> | Recall gain over XGBoost v2 | ≥ 2pp | +16.6pp (range 14.3–19.1) | met |
+>
+> The ensemble (`w` = 0.1) is almost the LSTM alone, and a 2pp gain is smaller than what a new XGBoost
+> seed produces. All of it is on v2, which missed its AUC band (waived at CP3). Details:
+> `docs/phase4_results.md`.
+
 ---
 
 ## M8 — Path/CLI cleanup + runnable validation
@@ -474,7 +485,7 @@ Nothing in this milestone runs before this checkpoint.
 | M4 | Done 2026-12-25, **AUC band missed** (test 0.9400, band 0.85–0.93); churn 13.62% in band | CP2 passed; CP3: owner waived the AUC miss, M5–M7 may continue on v2 |
 | M5 | SHAP on v2 | — |
 | M6 | Done 2026-12-25 — LSTM on v2, five fixed seeds; test AUC 0.9522. v2 still has its AUC band missed (waived at CP3) | — |
-| M7 | Ensemble, pre-registered recall@P≥0.75 test | CP4: outcome → user |
+| M7 | Done 2026-12-25, **criterion not met** (test precision 0.717, needs 0.75; recall +16.6pp, needs 2pp) | CP4 open: outcome → user |
 | M8 | Paths/CLI/validate.py cleanup | — |
 | M9 | Full-scale 200K run | ask before overwriting data/raw |
 | M10 | AWS deployment | CP5: account/budget/endpoint-type before any AWS call |

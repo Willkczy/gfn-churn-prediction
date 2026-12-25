@@ -16,7 +16,7 @@ This project recreates and extends a real-world churn prediction system original
 
 ## Architecture
 
-Target architecture — stages through dataset construction, XGBoost and LSTM training, and local MLflow tracking are built; AWS deployment and monitoring are planned (Phases 6–7).
+Target architecture — stages through dataset construction, model training (XGBoost, LSTM, ensemble), and local MLflow tracking are built; AWS deployment and monitoring are planned (Phases 6–7).
 
 ```
 Synthetic Data ──→ PySpark Feature ──→ Dataset ──→ Model Training ──→ AWS Deployment
@@ -50,7 +50,7 @@ Data generation supports two scales — `small` (50K users) for fast development
 | Feature Engineering | PySpark (Docker Spark cluster) | ✅ Implemented |
 | ML Training | XGBoost, scikit-learn | ✅ Baseline trained |
 | ML Training | PyTorch (LSTM) | ✅ Implemented |
-| ML Training | Ensemble | 🔨 In progress |
+| ML Training | Ensemble (weighted average) | ✅ Implemented (success criterion not met) |
 | Explainability | SHAP | ✅ XGBoost baseline |
 | Experiment Tracking | MLflow (local file store) | ✅ Implemented |
 | Containerization | Docker | ✅ Spark dev environment |
@@ -68,7 +68,7 @@ gfn-churn-prediction/
 │   ├── data_generation/       # Phase 1: Synthetic data generators
 │   ├── feature_engineering/   # Phase 2: PySpark feature pipeline (runs in the Spark dev container)
 │   ├── dataset/               # Phase 3: Labeling, splitting, XGBoost/LSTM formatting
-│   ├── models/                # Phase 4: XGBoost, LSTM (trained), ensemble (in progress)
+│   ├── models/                # Phase 4: XGBoost, LSTM, ensemble, shared evaluation
 │   ├── evaluation/            # SHAP analysis
 │   ├── serving/               # Inference scripts (planned — Phase 6)
 │   └── paths.py               # Shared data/model folder locations
@@ -79,6 +79,7 @@ gfn-churn-prediction/
 ├── mlruns/                    # MLflow runs (gitignored)
 ├── notebooks/                 # Phase-by-phase EDA, development, and validation notebooks
 ├── configs/                   # Canonical docs: data design, feature spec, temporal conventions
+├── docs/                      # Results write-ups (Phase 4)
 ├── tests/                     # Unit tests (pytest) + data-invariant checks (marked `data`)
 ├── .github/workflows/         # CI: ruff lint + unit tests on push/PR
 ├── infrastructure/
@@ -179,7 +180,7 @@ uv run pytest -m "not data"       # unit tests only (what CI runs)
 - [x] **Phase 1** — Synthetic data generation (v0.1.0)
 - [x] **Phase 2** — Feature engineering with PySpark
 - [x] **Phase 3** — Dataset construction (labeling, train/val/test split)
-- [ ] **Phase 4** — Model training (XGBoost baseline trained and explained with SHAP, LSTM trained; ensemble in progress). The hardened v2 data missed its difficulty target: test AUC 0.9400, planned 0.85–0.93
+- [ ] **Phase 4** — Model training (XGBoost, LSTM and ensemble done, final review open). The pre-registered success criterion was not met: ensemble test precision 0.717, needed 0.75. The hardened v2 data also missed its difficulty target: test AUC 0.9400, planned 0.85–0.93. See [docs/phase4_results.md](docs/phase4_results.md)
 - [x] **Phase 5** — Experiment tracking with MLflow
 - [ ] **Phase 6** — AWS deployment (SageMaker, S3, ECR)
 - [ ] **Phase 7** — MLOps (CI/CD, monitoring, drift detection, auto-retraining)

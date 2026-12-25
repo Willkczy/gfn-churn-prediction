@@ -77,7 +77,7 @@
   - [x] Phase 3 validation notebook (14 checks across structure / label / feature)
   - [x] Extract notebook to src/dataset/*.py modules (output byte-identical to notebook)
   - [x] Shared `src/paths.py`, CLI flags on the three pipelines, Phase 2 + 3 validation notebooks ported to `src/dataset/validate.py` (M8)
-- [ ] Phase 4: Model training (in progress on `feature/phase4-model-training`; sequencing per IMPLEMENTATION_PLAN.md)
+- [ ] Phase 4: Model training (all three models done, waiting for CHECKPOINT 4; sequencing per IMPLEMENTATION_PLAN.md)
   - [x] Model config, data loaders, shared evaluator (src/models/)
   - [x] XGBoost EDA + training pipeline (notebook, section 1–2)
   - [x] XGBoost v1 baseline trained — test AUC 0.969, PR-AUC 0.709 (models/xgboost_v1_*)
@@ -86,7 +86,8 @@
   - [x] Harden data generation v2 + regen + retrain XGBoost v2 (M4) — churn 13.62% (in band), test AUC 0.9400 (band 0.85–0.93 **missed**; accepted as is by the owner at CHECKPOINT 3, which is a waiver, not a pass)
   - [x] SHAP feature importance on v2 (M5) — `src/evaluation/shap_analysis.py`, notebook section 3
   - [x] LSTM model (M6) — `src/models/lstm_model.py`, `notebooks/phase4_lstm.ipynb`, five fixed seeds; test AUC 0.9522, PR-AUC 0.716 (models/lstm_v1_*), on the v2 data whose AUC band was missed
-  - [ ] Ensemble — success: recall@precision≥0.75 beats XGBoost by ≥2pp (M7)
+  - [x] Ensemble (M7) — `src/models/ensemble.py`, `notebooks/phase4_ensemble.ipynb`, `docs/phase4_results.md`. Success criterion **not met**: test precision 0.717 (needs 0.75), recall gain +16.6pp (needs 2pp)
+  - [ ] CHECKPOINT 4 — owner decides whether Phase 4 closes (merge + tag `v0.4.0-phase4`) or gets one more iteration
 - [x] Phase 5: Experiment tracking (MLflow — pulled forward to before LSTM work, M3)
 - [ ] Phase 6: AWS deployment
 - [ ] Phase 7: MLOps
@@ -100,8 +101,8 @@
 | subscription_events | 38,538 | 0.5 MB |
 | payments | 239,048 | 2.3 MB |
 
-**Current branch**: `feature/phase4-lstm` (stacked on `feature/phase4-shap`)
-**Next Step**: IMPLEMENTATION_PLAN.md M7 (ensemble) on the v2 data, whose test AUC missed its band (0.9400, band 0.85–0.93). Open question for the owner first: neither model holds precision 0.75 on test at its val threshold (see the M6 row in the decision log).
+**Current branch**: `feature/phase4-ensemble` (stacked on `feature/phase4-lstm`)
+**Next Step**: CHECKPOINT 4. The M7 criterion was not met (see the M7 row in the decision log and `docs/phase4_results.md`), on v2 data whose test AUC also missed its band (0.9400, band 0.85–0.93). Nothing is merged or tagged until the owner decides.
 
 ---
 
@@ -144,6 +145,7 @@
 | 2026-12-25 | M4 CHECKPOINT 3 — the owner accepts the v2 data as it is and lets M5–M7 continue. The AUC band is still **missed** (test 0.9400, bootstrap 95% range 0.934–0.946, band 0.85–0.93). No new generation, no feature changes, no retraining to lower the AUC | Owner's decision after seeing the numbers. It is a waiver, not a pass, and every result built on v2 has to say so. |
 | 2026-12-25 | M5 complete — SHAP on XGBoost v2, computed on val. `disconnect_rate` is the most used feature (19.8% of total mean abs SHAP). Volume and decay features lead as a group (55.1%); disconnects, frame drops and bad exits together are 35.7%. Those four make up 45% of what separates about_to_churn from everyone else in the score, and 68% against casual users | They are the most used signal but not a necessary one: a refit without them still singles out about_to_churn (AUC 0.980, was 0.991) and val churn AUC goes from 0.952 to 0.940. Within about_to_churn the score cannot tell churners apart (AUC 0.509). |
 | 2026-12-25 | M6 complete — LSTM trained with the planned hyperparameters, no search, on v2 (AUC band missed, waived). Five seeds (42, 0, 1, 2, 3) instead of three, by the owner's decision, committed before training; seed 42 is the saved `lstm_v1`. Test: ROC-AUC 0.9522 (XGBoost v2 0.9400), PR-AUC 0.716 (0.645), recall at the val threshold for precision ≥ 0.75: 0.768 (0.603) | Test precision at those thresholds is 0.720 and 0.711, so neither model holds 0.75: about_to_churn users churn 76.4% of the time in val but 73.5% in test, and no model can tell churners apart within that group. Most of the LSTM's gain comes from seeing each week: XGBoost on the same weekly values matches its val recall (0.766 and 0.765, five-seed means). |
+| 2026-12-25 | M7 complete — ensemble `0.1 * XGBoost v2 + 0.9 * LSTM v1`, weight and threshold frozen on val. **Pre-registered criterion not met:** test precision 0.717 (needs 0.75; bootstrap 95% range 0.691–0.744), recall 0.769 against 0.603 for XGBoost v2 (+16.6pp, range 14.3–19.1, needs 2pp). Both parts are required on test; that reading was committed before the ensemble was scored. Built on v2, whose AUC band was missed (waived). CHECKPOINT 4 is the owner's | The precision is limited by the churn rate within about_to_churn (73.5% in test). The recall gain is the LSTM's: the ensemble adds +0.1pp to it (range −0.2 to +0.4). A 2pp margin is smaller than seed luck: on val, 4 of 4 other XGBoost seeds beat v2 by at least 2pp. Five-seed val means: XGBoost 0.675, LSTM 0.765, ensemble 0.782. |
 
 ---
 
