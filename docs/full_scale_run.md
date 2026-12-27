@@ -132,8 +132,8 @@ tested. v2 missed its AUC band (test 0.9400, band 0.85–0.93); the owner waived
 
 - **Even the weakest `full` model beats the best `quarter` model** (0.729 against 0.723).
 - **More training users help on their own.** For the larger val set alone, no difference is shown.
-- **The seed matters less with more data.** The five `full` models are within 0.006; the 20 `quarter` models spread
-  over 0.034, and one of them stopped after 9 trees.
+- **The seed matters less with more data.** Changing only the seed moves the `full` models by 0.006 and the models of
+  one quarter by 0.008 to 0.031. One `quarter` model stopped after 9 trees.
 - **The gain is mostly at the top of the ranking.** Flagging a fixed share of users finds only 0.7 points more churners.
 - **Fixed-precision recall stays fragile.** With the val threshold for precision ≥ 0.75, the `full` models have test
   recall 0.74–0.75 and precision 0.744–0.747. The `quarter` models range from 0.02 to 0.79 in recall.
