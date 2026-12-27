@@ -9,16 +9,18 @@ import pytest
 from src.dataset import pipeline as dataset_pipeline
 from src.models import comparison, retraining
 from src.models.retraining import compare, replace_old_model, run
+from src.windows import Windows
 from tests.test_comparison import _make_population
+
+LATER = Windows(obs_start_week=7)
 
 
 @pytest.fixture(scope="module")
 def world(tmp_path_factory):
-    """600 users in two windows, and the old models trained on the first one."""
+    """600 users in two windows, two weeks apart, and the old models trained on the first one."""
     root = tmp_path_factory.mktemp("retraining")
     _, standard = _make_population(root / "standard", seed=1)
-    raw, shifted = _make_population(root / "shifted", seed=2)
-    dataset_pipeline.run(raw, shifted, split_from=standard)
+    raw, shifted = _make_population(root / "shifted", seed=2, windows=LATER, split_from=standard)
     paths = {"models_dir": root / "models", "frozen_path": root / "frozen.json"}
     comparison.train(standard, seeds=retraining.COMPARISON_SEEDS, **paths)
     result = run(shifted, standard, n_resamples=50, **paths)
@@ -49,9 +51,43 @@ def test_a_fresh_split_is_refused(world, tmp_path):
     """With new splits, the old model would meet users it was trained on."""
     for name in ("weekly_features.parquet",):
         (tmp_path / name).write_bytes((world["shifted"] / name).read_bytes())
-    dataset_pipeline.run(world["raw"], tmp_path)
+    dataset_pipeline.run(world["raw"], tmp_path, LATER)
     with pytest.raises(ValueError, match="--split-from"):
         retraining.require_same_split(tmp_path, world["standard"])
+
+
+def _copy_dataset(source, target):
+    for path in source.iterdir():
+        (target / path.name).write_bytes(path.read_bytes())
+    return target
+
+
+@pytest.mark.parametrize("keep_size", [True, False])
+def test_a_training_user_in_the_scored_file_is_refused(world, tmp_path, keep_size):
+    """The LSTM files beside it stay correct, but the models are scored on this one."""
+    folder = _copy_dataset(world["shifted"], tmp_path)
+    train, test = (pd.read_parquet(folder / f"xgboost_{s}.parquet") for s in ("train", "test"))
+    pd.concat([train.iloc[:1], test.iloc[int(keep_size):]]).to_parquet(
+        folder / "xgboost_test.parquet"
+    )
+    with pytest.raises(ValueError, match="test: not the users"):
+        retraining.require_same_split(folder, world["standard"])
+
+
+def test_a_user_in_two_splits_of_both_datasets_is_refused(world, tmp_path):
+    folder = _copy_dataset(world["standard"], tmp_path)
+    train, test = (pd.read_parquet(folder / f"xgboost_{s}.parquet") for s in ("train", "test"))
+    pd.concat([train.iloc[:1], test]).to_parquet(folder / "xgboost_test.parquet")
+    with pytest.raises(ValueError, match="appears twice"):
+        retraining.require_same_split(folder, folder)
+
+
+def test_the_standard_window_is_not_accepted_as_the_new_one(world):
+    """It would be scored and labeled as weeks 7-10."""
+    retraining.require_later_window(world["shifted"], world["standard"])
+    for processed, standard in (("standard", "standard"), ("standard", "shifted")):
+        with pytest.raises(ValueError, match="two weeks later"):
+            retraining.require_later_window(world[processed], world[standard])
 
 
 def test_an_old_model_that_was_changed_is_refused(world, tmp_path):
