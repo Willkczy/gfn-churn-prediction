@@ -132,10 +132,29 @@ The check read the test predictions and labels again, for the numbers above. It 
 
 ## Reproduce
 
+**The criterion, from the saved scores** (`models/xgboost_v2_predictions.parquet` and
+`models/lstm_v1_predictions.parquet`). Nothing is trained or written:
+
 ```bash
-uv run --with nbconvert jupyter nbconvert --to notebook --execute --inplace notebooks/phase4_ensemble.ipynb
+uv run python - <<'EOF'
+from src.models.ensemble import blend, check_criterion, load_aligned_predictions, search_weight
+from src.models.evaluate import compute_metrics, recall_at_precision
+
+scores = load_aligned_predictions("xgboost_v2", "lstm_v1")
+val, test = (scores[scores["split"] == s] for s in ("val", "test"))
+w, threshold, _ = search_weight(val["y_true"], val["p_xgb"], val["p_lstm"])
+_, xgb_threshold = recall_at_precision(val["y_true"], val["p_xgb"], 0.75)
+ensemble = compute_metrics(test["y_true"], blend(test["p_xgb"], test["p_lstm"], w), threshold)
+xgboost = compute_metrics(test["y_true"], test["p_xgb"], xgb_threshold)
+print(w, threshold, check_criterion(ensemble, xgboost), sep="\n")
+EOF
 ```
 
-It needs `data/processed/`, `models/xgboost_v2_predictions.parquet` and the five
-`models/lstm_v1*_predictions.parquet`, which `phase4_xgboost.ipynb` and `phase4_lstm.ipynb` write.
+**Do not run the Phase 4 notebooks on the current data.** `data/processed/` holds v2.1 since 2026-12-26, and these results
+belong to v2. `phase4_ensemble.ipynb` trains XGBoost again and stops because the scores differ from the saved ones.
+`phase4_xgboost.ipynb` and `phase4_lstm.ipynb` would overwrite the saved v2 models.
+
+To run them as they were, use a separate clone at commit `81f4435`: copy `data/raw/` (unchanged since v2) into it, build the
+weekly features in the Spark container, then run `src.dataset.pipeline` and the three notebooks. This was not tried again
+for this page, and on another machine the check for identical scores in `phase4_ensemble.ipynb` can fail.
 Details are in `notebooks/phase4_ensemble.ipynb`; the MLflow run is `ensemble_v1`.

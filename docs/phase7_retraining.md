@@ -171,6 +171,11 @@ recount from the raw sessions.
 payments and the subscription events; 10,573 sessions cut off at the boundary) gives the same weekly features for
 weeks 7–10 in all 200,000 rows and 40 columns, bit for bit.
 
+*Correction (second review, 2026-12-27):* this holds for sessions that start after the cutoff, not for the 10,573 that run
+across it. The copy kept their exit type, disconnects, frame drops and average quality, which are values for the whole
+session. So the features do contain some information from after the cutoff, in both windows. What that changed in the scores
+here was not measured; for the standard window see "Second review" in `docs/model_comparison.md`.
+
 **"Finds none" is a statement about the threshold, not about the model.** The threshold was chosen for the best F1
 among *all* val users, where 72% of the churners are already gone, so it sits above every user who still plays.
 Flagging the same number of still-playing test users with each model, highest scores first:
@@ -206,6 +211,7 @@ users still playing (+0.034 to +0.088), so "beats the old model" holds in both g
 python -m src.feature_engineering.pipeline --input-dir data/raw --output-path DIR/weekly_features.parquet --obs-start-week 7
 
 uv run python -m src.dataset.pipeline --processed-dir DIR --obs-start-week 7 --split-from data/processed
+uv run python -m src.dataset.validate --processed-dir DIR --obs-start-week 7    # labels_stratified fails, see "Checks"
 uv run python -m src.models.retraining --processed-dir DIR    # refuses to score twice
 uv run python -m src.models.retraining --log                  # MLflow
 ```

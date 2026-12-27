@@ -1,6 +1,6 @@
 # GFN Churn Prediction
 
-An end-to-end machine learning pipeline for predicting user churn on a cloud gaming streaming platform (modeled after NVIDIA GeForce NOW). Built from synthetic data generation through full MLOps deployment on AWS.
+An end-to-end machine learning pipeline for predicting user churn on a cloud gaming streaming platform (modeled after NVIDIA GeForce NOW). It covers everything from synthetic data generation to local MLOps (CI, experiment tracking, drift reports, a retraining simulation). Deployment on AWS is planned, not built.
 
 ## Motivation
 
@@ -99,7 +99,7 @@ Planned but not yet present: `infrastructure/terraform/` (see [IMPLEMENTATION_PL
 
 ### Prerequisites
 
-- Python 3.11+
+- Python 3.12+ (the Spark dev container has its own Python 3.11)
 - [uv](https://docs.astral.sh/uv/) for package management
 
 ### Setup
@@ -145,7 +145,7 @@ uv run python -m src.dataset.validate
 
 Both read `data/raw/` and `data/processed/` by default; `--raw-dir` and `--processed-dir` select other folders.
 
-The time windows are options of the feature and the dataset pipeline, e.g. `--obs-start-week 7` for everything two weeks later. The default is the standard dataset. See [configs/temporal_conventions.md](configs/temporal_conventions.md).
+The time windows are options of the feature and the dataset pipeline, e.g. `--obs-start-week 7` for everything two weeks later; give the validator the same value. The default is the standard dataset. See [configs/temporal_conventions.md](configs/temporal_conventions.md).
 
 You can also generate individual tables:
 
