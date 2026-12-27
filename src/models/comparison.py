@@ -11,6 +11,9 @@ this order:
 `docs/model_comparison_frozen.json`: every choice made on val and a SHA-256 of every model file.
 That file is committed before `score` runs. `score` refuses models that no longer match it and
 runs only once. The old test split files are never opened.
+
+That run is done and its frozen choices are in git, so `train` refuses to run again. To repeat it, give
+all three commands the same `--output-dir DIR`: everything is written there and nothing saved is touched.
 """
 
 from __future__ import annotations
@@ -64,6 +67,7 @@ FROZEN_PATH = REPO_ROOT / "docs" / "model_comparison_frozen.json"
 DATA_ACCEPTANCE = "AUC band missed on v2 (XGBoost v2 test 0.9400, band 0.85-0.93), waived"
 WEEKLY_COLS = MEAN_COLS + LAST_COLS  # the 28 features that change from week to week
 _JOBS = 2  # `nt` gives a job about half of the 4 cores
+OUTPUT_DIR_HELP = "folder for a repeated run (default: models/ and docs/, the saved comparison)"
 MODEL_SUFFIX = {"logreg": "joblib", "xgb": "json", "xgb_weekly": "json", "lstm": "pt"}
 
 Scores = dict[tuple[str, int], pd.Series]  # (model, seed) -> score per user_id
@@ -184,6 +188,13 @@ def calibrate(p: np.ndarray, calibration: dict[str, float]) -> np.ndarray:
 
 def model_path(models_dir: Path, model: str, seed: int) -> Path:
     return models_dir / f"{PREFIX}_{model}_seed{seed}.{MODEL_SUFFIX[model]}"
+
+
+def output_paths(output_dir: Path | None) -> dict[str, Path]:
+    """Arguments for `train`, `score` and the report. None = the folders of the saved comparison."""
+    if output_dir is None:
+        return {"models_dir": MODELS_DIR, "frozen_path": FROZEN_PATH}
+    return {"models_dir": output_dir, "frozen_path": output_dir / FROZEN_PATH.name}
 
 
 def scaler_path(models_dir: Path) -> Path:
@@ -370,10 +381,13 @@ def score(
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description="Train or score the compared models.")
     parser.add_argument("step", choices=["train", "score"])
-    if parser.parse_args(argv).step == "score":
-        score()
+    parser.add_argument("--output-dir", type=Path, help=OUTPUT_DIR_HELP)
+    args = parser.parse_args(argv)
+    paths = output_paths(args.output_dir)
+    if args.step == "score":
+        score(**paths)
         return
-    for name, by_seed in train()["models"].items():
+    for name, by_seed in train(**paths)["models"].items():
         for seed, info in by_seed.items():
             fitted = {k: v for k, v in info.items() if k not in ("val", "calibration")}
             val = {k: round(v, 4) for k, v in info["val"].items()}

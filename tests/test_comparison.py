@@ -133,6 +133,26 @@ def test_training_and_scoring_run_only_once(trained):
         comparison.score(root / "new", holdout_seeds=(NEW,), **paths)
 
 
+def test_a_repeated_run_writes_only_to_its_own_folder(monkeypatch, tmp_path, capsys):
+    """The frozen choices of the saved comparison are in git, so without the option it stops."""
+    with pytest.raises(FileExistsError, match="Already trained"):
+        comparison.main(["train"])
+
+    calls = {}
+    monkeypatch.setattr(comparison, "train", lambda **kw: calls.update(train=kw) or {"models": {}})
+    monkeypatch.setattr(comparison, "score", lambda **kw: calls.update(score=kw))
+    monkeypatch.setattr(comparison_report, "report", lambda **kw: calls.update(report=kw))
+    monkeypatch.setattr(comparison_report, "print_report", lambda results: None)
+    for main, step in ((comparison.main, ["train"]), (comparison.main, ["score"]),
+                       (comparison_report.main, [])):
+        main([*step, "--output-dir", str(tmp_path)])
+
+    assert calls["train"] == calls["score"]
+    assert calls["train"].items() <= calls["report"].items()
+    assert calls["report"]["models_dir"] == tmp_path
+    assert {p.parent for k, p in calls["report"].items() if k != "models_dir"} == {tmp_path}
+
+
 def test_a_model_changed_after_freezing_is_refused(trained, tmp_path):
     _, _, _, paths, frozen = trained
     changed = {**frozen, "sha256": {**frozen["sha256"]}}
