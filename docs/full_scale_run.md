@@ -18,7 +18,7 @@ Wall-clock time, with nothing else heavy running unless noted.
 
 | Stage | 50K users | 200K users | Ratio | Peak memory, 200K |
 |---|---|---|---|---|
-| Generate raw data | 1,180 s (20 min) | 5,008 s (83 min) | 4.2× | 5.4 GB |
+| Generate raw data | 1,180 s (20 min) | 4,720 s (79 min) | 4.0× | 5.4 GB |
 | Spark features (driver 4 GB) | 122 s | 244 s | 2.0× | 4.9 GB |
 | Labels, splits, formatting | 12 s | 47 s | 3.8× | 1.6 GB |
 | Validation (27 checks) | 2 s | 7 s | 3.0× | 1.0 GB |
@@ -28,11 +28,10 @@ Python 3.12, Spark 3.5.6, Java 17. **This is not the project's Docker environmen
 Spark ran directly on the machine with the same versions.
 
 **How busy the machine was.** Other jobs share it, so their CPU use was recorded for every stage. In the table it
-was 0.1–0.7 of the 4 CPUs.
+was at most 0.7 of the 4 CPUs.
 
-- **Generation, 200K:** other jobs used most of the CPUs for the first 10 minutes or so; after that it took a steady
-  115 s per 5,000 users. A repeat on the quiet machine was cut off at 145,000 users by a restart, at the same speed.
-  Without the busy start, the whole run would take about 80 minutes (estimated).
+- **Generation, 200K:** the first run took 5,008 s, because other jobs used most of the CPUs for the first 10 minutes
+  or so. The table has the repeat, which produced exactly the same files.
 - **Spark, 50K:** the first run took 148 s while other jobs used most of the CPUs. The table has the repeat.
 
 ## Spark
