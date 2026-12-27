@@ -30,9 +30,9 @@ Spark ran directly on the machine with the same versions.
 **How busy the machine was.** Other jobs share it, so their CPU use was recorded for every stage. In the table it
 was 0.1–0.7 of the 4 CPUs.
 
-- **Generation, 200K:** other jobs used most of the CPUs for the first 10 minutes or so. Users 50,001–200,000 took a
-  steady 115 s per 5,000. A repeat is running.
-
+- **Generation, 200K:** other jobs used most of the CPUs for the first 10 minutes or so; after that it took a steady
+  115 s per 5,000 users. A repeat on the quiet machine was cut off at 145,000 users by a restart, at the same speed.
+  Without the busy start, the whole run would take about 80 minutes (estimated).
 - **Spark, 50K:** the first run took 148 s while other jobs used most of the CPUs. The table has the repeat.
 
 ## Spark
