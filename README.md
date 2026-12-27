@@ -179,7 +179,7 @@ MLflow 3.x refuses to open a local file store unless `MLFLOW_ALLOW_FILE_STORE=tr
 uv run python -m src.monitoring.drift_report --reference REF.parquet --current CUR.parquet
 ```
 
-- **Drift** ([docs/phase7_drift.md](docs/phase7_drift.md)): 31 of 50 columns differ between weeks 7–8 and 11–12. All of it comes from users who left, a game event and the calendar. The report gives no false alarm on unchanged data and finds a latency increase of 10%, but not one of 5%.
+- **Drift** ([docs/phase7_drift.md](docs/phase7_drift.md)): 31 of 50 columns differ between weeks 7–8 and 11–12. All of it comes from users who left, a game event and the calendar. With 25,000 users on each side the report gives no false alarm on unchanged data and finds a latency increase of 10%, but not one of 5%. With few users, and for rare events such as downgrades, it is much less reliable.
 - **Retraining** ([docs/phase7_retraining.md](docs/phase7_retraining.md)): a model trained two weeks later ranks better, but mostly because 72% of the churners in its window had already stopped playing. At the threshold chosen on all users it finds none of those who were still playing, so it must not be used with that threshold. With the same number of flags it finds more of them than the old model, and about as many as a rule without a model.
 - **Training smoke test** ([.github/workflows/training-smoke.yml](.github/workflows/training-smoke.yml)): 2,000 users through the whole pipeline and a short XGBoost fit with a sanity floor. Started by hand.
 

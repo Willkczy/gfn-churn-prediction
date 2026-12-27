@@ -70,9 +70,36 @@ A column counts as drifted from a score of 0.1, Evidently's default. It was not 
 | **Changed in the raw sessions**, latency +30% from week 11 on, features rebuilt with Spark | | the same 31 as before **plus `avg_latency`** | 0.53 for `avg_latency` |
 
 - **Evidently ignores missing values.** It would not notice lost data at all, so the script adds the 0/1 columns for them.
-- **At least 1,001 users are needed.** Below that Evidently switches to significance tests, where a *low* score means
-  drift. The script refuses instead of reading them backwards.
+- **At least 1,001 users are needed, and 1,001 values that are not missing in every reference column.** Below that
+  Evidently switches to significance tests, where a *low* score means drift. The script refuses instead of reading
+  them backwards. (The check per column was added by the independent check below.)
 - The scores of numeric columns with more than 5 values were recomputed with SciPy: identical.
+
+## Independent check (2026-12-27)
+
+A second session tried to refute this page with data and code of its own. Every number above reproduces: 31 of 50
+(and 37, 21, 8, 20 of 49), no column flagged in 20 more random halves (highest scores 0.018–0.051), the latency and
+lost-data rows, and seven scores recomputed with SciPy to six decimals. The 50 columns hold no id, `persona` or label.
+
+**One bug, fixed.** Evidently chooses its test per column from the reference values that are not missing, not from
+the number of users. A column with 1,000 or fewer of them got a p-value and was read backwards: 1,100 users compared
+with themselves gave "5 of 50 columns drifted", and a shift of two standard deviations in such a column was missed.
+No number on this page was affected (the sparsest column has 18,009 values). The script now refuses such a column.
+
+**What the page says more broadly than was measured:**
+
+| Statement above | What holds |
+|---|---|
+| "No false alarm" on unchanged data | At 25,000 against 25,000 users. The score of unchanged data shrinks with the number of users. With 1,001 users a normal column reaches 0.1 in 4% of comparisons, a heavy-tailed one in 18%; with 5,000 it is 0% and 0.5–4% |
+| Latency +10% is found, +5% is not | The limit for `avg_latency` is about +6%. A 10% rise in one feature at a time is found in 26 of the 37 numeric columns and missed in 11, among them `total_playtime_min` (0.072) and `total_spend_last_4w` (0.062). +30% is found in all 37 |
+| "It misses small changes" | For 0/1 columns it also misses large ones. Downgrades would have to rise from 2.5% to 8.9% of the users, failed payments from 1.7% to 7.4%, refunds from 1.1% to 6.1% |
+| Streaming data lost for 20% is found, 10% is not | The limit is about 15%, and it depends on how much is missing already: about 3 points from nothing missing, about 12 from the 16% here |
+
+**Other things it does not see or does not handle:** the top 1% of a normal column becoming five times larger (twenty times is seen); `inf` values (dropped by
+Evidently, not counted as missing); a column that is empty in the current window (it stops with an error and exit code
+1, the same code as "drift found"). Windows of different length are refused by the command only, not by `compare()`.
+
+The simulated limits use the same formula as the report (SciPy, 2,000 repetitions) and unchanged defaults. Nothing was tuned.
 
 ## What this means for real use
 
