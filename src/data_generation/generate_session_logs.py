@@ -81,6 +81,11 @@ PARTIAL_CHURNER_FLOOR = (0.15, 0.30)  # uniform range of the final decay factor
 _DECAY_PROFILE_STREAM = 1
 
 
+# A session takes about 1.4 KB as a dict and a fraction of that in a DataFrame, so the dicts are
+# converted every so many users. All at once, 200K users (14M sessions) would need over 20 GB.
+USERS_PER_CHUNK = 5_000
+
+
 # --- Helper functions ---
 
 def _apply_quality_impact(
@@ -355,7 +360,12 @@ def generate_session_logs(
     users_df: pd.DataFrame,
     game_catalog_df: pd.DataFrame,
     seed: int = 42,
+    users_per_chunk: int = USERS_PER_CHUNK,
 ) -> pd.DataFrame:
+    """
+    Generate all sessions, sorted by start time. `users_per_chunk` only limits memory; the
+    result does not depend on it, because all users share one random stream in user order.
+    """
     rng = np.random.default_rng(seed)
 
     # Prepare game selection weights based on popularity tier
@@ -370,10 +380,11 @@ def generate_session_logs(
 
     decay_profiles = draw_decay_profiles(users_df, seed).to_dict("index")
 
-    all_sessions = []
+    chunks = []
+    rows = []  # sessions of the current chunk
     total_users = len(users_df)
 
-    for idx, row in users_df.iterrows():
+    for n_done, (idx, row) in enumerate(users_df.iterrows(), start=1):
         if idx % 5000 == 0:
             print(f"  Generating sessions for user {idx + 1}/{total_users}...")
 
@@ -387,9 +398,13 @@ def generate_session_logs(
             rng=rng,
             **decay_profiles.get(row["user_id"], {}),
         )
-        all_sessions.extend(user_sessions)
+        rows.extend(user_sessions)
+        if rows and (n_done % users_per_chunk == 0 or n_done == total_users):
+            chunks.append(pd.DataFrame(rows))
+            rows = []
 
-    df = pd.DataFrame(all_sessions)
+    df = pd.concat(chunks, ignore_index=True)
+    del chunks  # the sort below makes another full copy
 
     # Add session_id
     df.insert(0, "session_id", [f"S{i:08d}" for i in range(1, len(df) + 1)])
