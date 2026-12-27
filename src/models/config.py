@@ -12,8 +12,12 @@ SEED = 42
 
 # Which generation of the synthetic data is currently in data/. Logged as an
 # MLflow tag so runs on different data are never compared by accident.
-# "v1-easy" = pre-hardening data; "v2-hardened" = regenerated in M4 (2026-12-24).
-DATA_VERSION = "v2-hardened"
+# "v1-easy" = pre-hardening data; "v2-hardened" = regenerated in M4 (2026-12-24);
+# "v2.1-feature-fix" = same raw data, users, labels and splits as v2, with two feature bugs
+# fixed (2026-12-26). It inherits v2's missed AUC band: waived by the owner, not passed.
+# The Phase 4 notebooks and models/xgboost_v2*, lstm_v1*, ensemble_v1* belong to v2-hardened.
+# Rerunning those notebooks now would train on v2.1 and overwrite the v2 files.
+DATA_VERSION = "v2.1-feature-fix"
 
 # ---------------------------------------------------------------------------
 # XGBoost

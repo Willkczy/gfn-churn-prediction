@@ -196,6 +196,31 @@ What still gives the answer away: decaying users average 1.5 disconnects per ses
 Retraining without the four disconnect, frame-drop and exit-type columns lowers val ROC-AUC
 from 0.952 to 0.940.
 
+### v2.1: same data, two feature bugs fixed
+
+`data_version=v2.1-feature-fix` (2026-12-26) uses the v2 raw files unchanged. Users, labels and the
+train/val/test split are identical; 12 of the 38 weekly features change.
+
+| Fix | Users | Columns |
+|---|---|---|
+| Session time stops at 2024-02-26 00:00 | 13,852 of 50,000, week 8 only | playtime, session length, gaps between sessions, volatility, top-game share. Week 8 playtime drops 3.0% in total, by a median of 68 minutes per affected user |
+| Users without sessions in weeks 5–8 are inactive | 307, all four weeks | `longest_inactive_days` 0 → 7, 14, 21, 28; `*_vs_baseline` null → 0 for the 291 who played in weeks 1–4 |
+
+The two population-normalized playtime columns also move slightly for almost everyone, because the
+week 8 median changes.
+
+XGBoost with unchanged settings, five fixed seeds, **val only**:
+
+| Mean (range) | v2 | v2.1 |
+|---|---|---|
+| ROC-AUC | 0.9516 (0.9509–0.9521) | 0.9520 (0.9509–0.9542) |
+| PR-AUC | 0.7077 (0.7024–0.7117) | 0.7093 (0.7076–0.7110) |
+| Recall at precision ≥ 0.75 | 0.675 (0.626–0.717) | 0.689 (0.629–0.748) |
+
+The fixes do not change the scores: resampling the val users gives a PR-AUC difference between −0.0035
+and +0.0066 (95% range). So the leaked session time was not what made v2 easy. v2.1 was not scored on
+test. It is built on v2, so the **missed AUC band and its waiver apply to v2.1 as well**.
+
 ### What the v2 model uses (SHAP, M5)
 
 Measured on val; details in `notebooks/phase4_xgboost.ipynb`, section 3.
