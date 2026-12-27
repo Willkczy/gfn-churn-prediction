@@ -56,7 +56,7 @@ Data generation supports three scales — `tiny` (2K users) for the CI smoke tes
 | Containerization | Docker | ✅ Spark dev environment |
 | Model Serving | AWS SageMaker | Planned (Phase 6) |
 | Testing | pytest, ruff | ✅ Implemented |
-| CI/CD | GitHub Actions | ✅ Lint + unit tests on push/PR; training smoke test, started by hand (not yet run on GitHub) |
+| CI/CD | GitHub Actions | ✅ Lint + unit tests on push/PR; training smoke test, started by hand |
 | Infrastructure | Terraform | Planned (Phase 6) |
 | Monitoring | Evidently AI | ✅ Drift report between two windows, run by hand |
 | Monitoring | AWS CloudWatch | Planned (needs Phase 6) |
@@ -199,7 +199,7 @@ uv run pytest -m "not data"       # unit tests only (what CI runs)
 - [x] **Phase 4** — Model training (XGBoost, LSTM and ensemble done; closed on 2026-12-26 without meeting the target). The pre-registered success criterion was not met: ensemble test precision 0.717, needed 0.75. The hardened v2 data also missed its difficulty target: test AUC 0.9400, planned 0.85–0.93. The owner accepted the data anyway at CHECKPOINT 3 (2026-12-25); that is a waiver, not a pass. See [docs/phase4_results.md](docs/phase4_results.md)
 - [x] **Phase 5** — Experiment tracking with MLflow
 - [ ] **Phase 6** — AWS deployment (SageMaker, S3, ECR)
-- [ ] **Phase 7** — MLOps: training smoke test, drift report and retraining simulation are done locally. Open: a first run of the smoke test on GitHub, schedules, monitoring of a deployed model (needs Phase 6)
+- [ ] **Phase 7** — MLOps: training smoke test, drift report and retraining simulation are done locally. Open: schedules, monitoring of a deployed model (needs Phase 6)
 
 See [PROJECT_PLAN.md](PROJECT_PLAN.md) for progress detail and the decision log, and [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md) for the milestone-by-milestone execution plan.
 

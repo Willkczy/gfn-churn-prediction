@@ -523,4 +523,4 @@ Nothing in this milestone runs before this checkpoint.
 | M8 | Paths/CLI/validate.py cleanup | — |
 | M9 | Done 2026-12-27 — 200K users in separate folders, `data/raw` and `data/processed` untouched; results in `docs/full_scale_run.md` | — |
 | M10 | AWS deployment — **on hold** (owner, 2026-12-26) | CP5: account/budget/endpoint-type before any AWS call |
-| M11 | Steps 1–3 done 2026-12-27 (smoke test not yet run on GitHub): CI training, Evidently drift, retraining sim. Step 4 waits for M10, step 5 is open | — |
+| M11 | Steps 1–3 done 2026-12-27 (smoke test passed on GitHub the same day): CI training, Evidently drift, retraining sim. Step 4 waits for M10, step 5 is open | — |
