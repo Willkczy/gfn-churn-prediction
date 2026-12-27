@@ -425,6 +425,10 @@ still local and free; produces the timing numbers for the portfolio writeup.
 
 **Branch:** none (no source changes expected) — document results only.
 
+**Status:** done 2026-12-27 on `docs/full-scale-run`, results in `docs/full_scale_run.md`. Differences from the
+steps below: the data went to new folders, so nothing was overwritten and step 6 was not needed; Spark ran in
+local mode without Docker; one source change was needed, because the session generator did not fit in memory.
+
 **Steps:**
 1. `SCALE=full uv run python -m src.data_generation.run_all` — but first check disk
    (~1–2 GB needed) and warn the user this overwrites `data/raw/`. **Ask before
@@ -509,6 +513,6 @@ Nothing in this milestone runs before this checkpoint.
 | M6 | Done 2026-12-25 — LSTM on v2, five fixed seeds; test AUC 0.9522. v2 still has its AUC band missed (waived at CP3) | — |
 | M7 | Done 2026-12-25, **criterion not met** (test precision 0.717, needs 0.75; recall +16.6pp, needs 2pp) | CP4 (2026-12-26): Phase 4 closed as "criterion not met"; no merge, no tag yet |
 | M8 | Paths/CLI/validate.py cleanup | — |
-| M9 | Full-scale 200K run | ask before overwriting data/raw |
+| M9 | Done 2026-12-27 — 200K users in separate folders, `data/raw` and `data/processed` untouched; results in `docs/full_scale_run.md` | — |
 | M10 | AWS deployment — **on hold** (owner, 2026-12-26) | CP5: account/budget/endpoint-type before any AWS call |
 | M11 | MLOps: CI training, Evidently drift, retraining sim. Steps 1–3 approved before M10 | — |
