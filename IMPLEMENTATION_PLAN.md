@@ -482,8 +482,9 @@ Nothing in this milestone runs before this checkpoint.
 > - Step 1: started by hand only, the nightly schedule is the owner's decision. It includes the Spark step, because the
 >   dataset needs it. Run locally, **not yet on GitHub**.
 > - Step 2: weeks 11–12 are compared with weeks 7–8, not with the four-week observation window (`docs/phase7_drift.md`).
-> - Step 3: the baseline moves along (weeks 3–6). The fixed rule says to replace the old model, but the new one finds no churner
->   who still plays; the recommendation is not to (`docs/phase7_retraining.md`).
+> - Step 3: the baseline moves along (weeks 3–6). The fixed rule says to replace the old model, but at its threshold the new one finds no
+>   churner who still plays; the recommendation is not to (`docs/phase7_retraining.md`). Checked independently: with the
+>   same number of flags it finds more of them than the old model, see "Independent check" there.
 
 **Branch:** `feature/phase7-mlops`
 

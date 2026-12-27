@@ -6,6 +6,8 @@
   the users still playing (0.206 against 0.128).
 - **It should not be used all the same.** At its own threshold it flags people who have already left. Of the 331
   churners who were still playing, all five new models find **none**. The old models find 66–69.
+  *(Independent check, below: this comes from the threshold, which was chosen on all users. With the same number of
+  flags the new model finds more of them than the old one.)*
 - **The comparison is mostly about this data, not about retraining.** In the new window 72% of the churners had
   already stopped two weeks before the prediction. In the old window it was 7% (val users).
 - **A rule without a model beats the old model** in both groups, and the new model is not shown to be better than that
@@ -154,6 +156,48 @@ Looked at after the scores were known. These are explanations, not tested claims
 - PR-AUC and the ranges were recomputed with scikit-learn and separate resampling: same means, ranges within 0.003.
 - 26 of 27 validation checks pass on the new window. `labels_stratified` fails (15.9%, 15.1%, 15.5%), as expected: users keep
   their old split, so the new labels are not spread evenly on purpose.
+
+## Independent check (2026-12-27)
+
+A second session tried to refute this page. Nothing was retrained. The rules, the result and the verdict of the rule
+are unchanged.
+
+**Reproduced.** Scoring the ten saved models again gives the saved scores exactly. PR-AUC, the ranges, the flag
+counts, the 72% and the 7%, and the personas of the 331 all come out as above (ranges within 0.004). The three splits
+hold the same users in the same order as the standard dataset, and labels and the still-playing group equal a
+recount from the raw sessions.
+
+**No look into the future.** A copy of the raw data with everything from week 11 on removed (497,130 sessions, the
+payments and the subscription events; 10,573 sessions cut off at the boundary) gives the same weekly features for
+weeks 7–10 in all 200,000 rows and 40 columns, bit for bit.
+
+**"Finds none" is a statement about the threshold, not about the model.** The threshold was chosen for the best F1
+among *all* val users, where 72% of the churners are already gone, so it sits above every user who still plays.
+Flagging the same number of still-playing test users with each model, highest scores first:
+
+| Users flagged among the 6,480 still playing | Old models find | New models find | Rule without a model |
+|---|---|---|---|
+| 331 | 55–63 | 64–78 | 68 |
+| 369 | 58–66 | 70–86 | 77 |
+| 536 | 67–89 | 113–127 | 114 |
+| 1,000 | 98–163 | 196–214 | 192 |
+
+(Of 331 churners; lowest–highest of five seeds; ties in the rule broken at random and averaged.) With a threshold
+chosen on the val users still playing instead (0.45–0.49), the new models flag 1,076–1,273 of the 6,480 and find
+226–252 of the 331.
+
+So, for the users still playing:
+
+- **Holds:** the new model must not be used with the threshold chosen on all users. And it is hardly better than the
+  rule without a model (PR-AUC +0.017, range −0.001 to +0.039).
+- **Does not hold:** that the new model is worse than the old one at finding them. With the same number of flags it
+  finds more in every row above, which is what its higher PR-AUC already said.
+
+All of this was looked at after the scores were known, on test users that had been scored. Nothing was chosen with
+them. Whether to replace the old model stays the owner's decision; "it finds none" is not by itself a reason.
+
+**The rule without a model against the old model:** +0.117 for all users (range +0.070 to +0.159) and +0.062 for the
+users still playing (+0.034 to +0.088), so "beats the old model" holds in both groups.
 
 ## Reproduce
 
