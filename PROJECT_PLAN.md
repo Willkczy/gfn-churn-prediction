@@ -76,6 +76,7 @@
   - [x] Stratified train/val/test split (70/15/15, seed=42)
   - [x] Phase 3 validation notebook (14 checks across structure / label / feature)
   - [x] Extract notebook to src/dataset/*.py modules (output byte-identical to notebook)
+  - [x] Shared `src/paths.py`, CLI flags on the three pipelines, Phase 2 + 3 validation notebooks ported to `src/dataset/validate.py` (M8)
 - [ ] Phase 4: Model training (in progress on `feature/phase4-model-training`; sequencing per IMPLEMENTATION_PLAN.md)
   - [x] Model config, data loaders, shared evaluator (src/models/)
   - [x] XGBoost EDA + training pipeline (notebook, section 1–2)
@@ -135,6 +136,7 @@
 | 2026-07-05 | M1 complete — churn-gap root cause is the unguarded count jitter at `generate_session_logs.py:185` (`max(0, int(rng.normal(weekly_count, 1)))`): fully-decayed weeks have ~15.9% odds of a ghost session, so 24.75% of about_to_churn users escape the churn label. Fix folded into M4, designed jointly with the partial-churner mechanic (CP1 decision). | Fixing the bug alone would raise churn to ~15.9% but make the data easier (escapees are the current hard cases). One regen cycle: bug guard + deliberate hardening land together. Findings independently verified against raw parquet. |
 | 2026-07-05 | M2 complete — added pytest suite (24 tests: labels, split, aggregation/reshape, evaluate, data-invariants), a row-count guard in `reshape_lstm`, ruff config + mechanical cleanup, and a GitHub Actions CI workflow (ruff + `pytest -m "not data"` on push/PR to develop/feature/**/chore/**) | Zero tests existed despite two prior silent-failure bugs (0-indexed decay bug, unanchored .gitignore rule). Safety net needed before the M4 regen so the hardening effect is verifiable, not just asserted. |
 | 2026-12-24 | M3 complete — MLflow 3.19 tracking via `src/models/tracking.py::log_run` (experiment `gfn-churn`, tag `data_version`), wired into the XGBoost notebook; v1 baseline backfilled as `data_version=v1-easy` | Kept the local file store decided on 2026-07-05. MLflow 3.x puts that store in maintenance mode and blocks it by default, so `log_run` sets `MLFLOW_ALLOW_FILE_STORE=true`; moving to SQLite is an open question for the owner. |
+| 2026-12-24 | M8 done before M4 — `src/paths.py`, CLI flags on the three pipeline entry points, and `python -m src.dataset.validate` (26 checks: 16 from the Phase 2 validation notebook, 10 from Phase 3) | M4 regenerates the data and needs the flags and the runnable validation. Refactor verified by comparing old-code and new-code outputs on the same input. `--output-dir` was added to data generation so new data can be built without overwriting `data/raw/`. The orphan intermediates named in the plan were already gone, and no notebook reads them. |
 
 ---
 

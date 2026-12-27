@@ -1,34 +1,35 @@
 """End-to-end Phase 3 pipeline.
 
 Reads:
-  - data/processed/weekly_features.parquet (Phase 2 output)
-  - data/raw/users.parquet
-  - data/raw/session_logs.parquet
+  - <processed-dir>/weekly_features.parquet (Phase 2 output)
+  - <raw-dir>/users.parquet
+  - <raw-dir>/session_logs.parquet
 
 Writes:
-  - data/processed/xgboost_{train,val,test}.parquet
-  - data/processed/lstm_{train,val,test}.npz
+  - <processed-dir>/xgboost_{train,val,test}.parquet
+  - <processed-dir>/lstm_{train,val,test}.npz
 
-Run:
-  python -m src.dataset.pipeline
+Run (the directories default to the repo's data/raw and data/processed):
+  uv run python -m src.dataset.pipeline [--raw-dir DIR] [--processed-dir DIR]
 """
 
+import argparse
 import os
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
+
+from src.paths import PROCESSED_DIR, RAW_DIR
 
 from .aggregation import aggregate_xgboost, reshape_lstm
 from .labels import compute_churn_labels
 from .split import stratified_split
 
-DEFAULT_RAW_DIR = "data/raw"
-DEFAULT_PROCESSED_DIR = "data/processed"
-
 
 def run(
-    raw_dir: str = DEFAULT_RAW_DIR,
-    processed_dir: str = DEFAULT_PROCESSED_DIR,
+    raw_dir: str | Path = RAW_DIR,
+    processed_dir: str | Path = PROCESSED_DIR,
 ) -> None:
     weekly_features = pd.read_parquet(f"{processed_dir}/weekly_features.parquet")
     users = pd.read_parquet(f"{raw_dir}/users.parquet", columns=["user_id"])
@@ -71,5 +72,20 @@ def run(
     print(f"Saved 6 split files to {processed_dir}/")
 
 
+def main(argv: list[str] | None = None) -> None:
+    parser = argparse.ArgumentParser(description="Build the train/val/test datasets.")
+    parser.add_argument(
+        "--raw-dir", type=Path, default=RAW_DIR, help="default: %(default)s"
+    )
+    parser.add_argument(
+        "--processed-dir",
+        type=Path,
+        default=PROCESSED_DIR,
+        help="holds weekly_features.parquet; splits are written here (default: %(default)s)",
+    )
+    args = parser.parse_args(argv)
+    run(raw_dir=args.raw_dir, processed_dir=args.processed_dir)
+
+
 if __name__ == "__main__":
-    run()
+    main()
