@@ -90,7 +90,7 @@
   - [x] CHECKPOINT 4 (2026-12-26) — Phase 4 closes, recorded as criterion not met. Results and verdict unchanged, no re-test. Merge and tag `v0.4.0-phase4` are held back
 - [ ] Follow-up approved at CHECKPOINT 4
   - [x] Fix two feature bugs → `data_version=v2.1-feature-fix`: same raw data, users, labels and splits; val scores unchanged (`configs/data_design.md`, "v2.1")
-  - [x] Compare the models again on equal terms: the rule fixed in advance recommends the LSTM on both new test populations (`docs/model_comparison.md`); does not change the M7 verdict
+  - [x] Compare the models again on equal terms: the rule fixed in advance recommends the LSTM on both new test populations (`docs/model_comparison.md`), without showing that XGBoost on weekly values is worse; does not change the M7 verdict
 - [x] Phase 5: Experiment tracking (MLflow — pulled forward to before LSTM work, M3)
 - [x] M9: full-scale data run (200K users) — `docs/full_scale_run.md`. Spark needs no tuning, all 27 checks pass, churn 13.75%; four times the training users raise XGBoost's PR-AUC by 0.024
 - [ ] Phase 6: AWS deployment — on hold by the owner (2026-12-26)
