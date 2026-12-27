@@ -130,6 +130,18 @@ def test_criterion_needs_both_parts(precision, recall, held, gained):
     json.dumps(result)
 
 
+@pytest.mark.parametrize("churners", [100, 1_022, 1_000_000])
+def test_a_gain_of_exactly_two_points_counts_and_one_churner_less_does_not(churners):
+    for found in range(churners // 50, churners, max(1, churners // 200)):
+        baseline = {"precision": 0.8, "recall": (found - churners // 50) / churners}
+        exact = {"precision": 0.8, "recall": found / churners}
+        one_less = {"precision": 0.8, "recall": (found - 1) / churners}
+        gain = (churners // 50) / churners  # 2 points, or the nearest whole number of churners
+
+        assert check_criterion(exact, baseline, min_recall_gain=gain)["met"]
+        assert not check_criterion(one_less, baseline, min_recall_gain=gain)["met"]
+
+
 def test_saved_files_use_the_frozen_weight_and_threshold(tmp_path):
     _write(tmp_path, "x", XGB_ROWS)
     _write(tmp_path, "l", LSTM_ROWS)

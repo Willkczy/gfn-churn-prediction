@@ -31,7 +31,8 @@ def find_best_threshold(
     """Sweep thresholds in [0.05, 0.95] step 0.01 and pick the one that
     maximises the chosen metric. Returns (threshold, metric_value).
     """
-    thresholds = np.arange(0.05, 0.96, 0.01)
+    # Not np.arange(0.05, 0.96, 0.01): its rounding error puts 0.30 just above a score of 0.30.
+    thresholds = np.arange(5, 96) / 100
     best_t, best_v = 0.5, -1.0
     for t in thresholds:
         y_pred = (y_proba >= t).astype(int)

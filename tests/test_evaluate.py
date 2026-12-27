@@ -40,6 +40,13 @@ def test_find_best_threshold_known_optimum():
     assert 0.3 < threshold <= 0.7
 
 
+def test_find_best_threshold_can_use_a_score_on_the_grid():
+    # Only a threshold above 0.299 and not above 0.300 is right for both users.
+    threshold, best_f1 = find_best_threshold(np.array([1, 0]), np.array([0.300, 0.299]))
+
+    assert (threshold, best_f1) == (0.30, 1.0)
+
+
 def test_metrics_dict_round_trips_through_json():
     y_true = np.array([0, 1, 1, 0, 1])
     y_proba = np.array([0.1, 0.9, 0.4, 0.6, 0.8])

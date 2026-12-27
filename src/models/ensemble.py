@@ -89,6 +89,11 @@ def search_weight(
     return float(best["w"]), float(best["threshold"]), grid
 
 
+# Smaller than one churner in any dataset, larger than the rounding error of a subtraction:
+# 0.58 - 0.56 is 0.0199999..., which must count as 2 percentage points.
+_ROUNDING = 1e-9
+
+
 def check_criterion(
     ensemble_test: dict,
     baseline_test: dict,
@@ -102,7 +107,7 @@ def check_criterion(
     """
     gain = ensemble_test["recall"] - baseline_test["recall"]
     precision_held = ensemble_test["precision"] >= precision_floor
-    gain_reached = gain >= min_recall_gain
+    gain_reached = gain >= min_recall_gain - _ROUNDING
     return {
         "precision_floor": precision_floor,
         "min_recall_gain": min_recall_gain,
