@@ -10,7 +10,8 @@ Run (build both windows with the feature pipeline first):
       [--output FILE.html] [--active-only]
 Exit code 0 = nothing drifted, 1 = at least one column drifted.
 
-Evidently's defaults are used and not tuned. Windows need more than 1,000 users. Then the drift score of a column is
+Evidently's defaults are used and not tuned. Windows need more than 1,000 users, and every column
+more than 1,000 values that are not missing in the reference. Then the drift score of a column is
 the average distance between the two distributions, in standard deviations of the reference
 (Wasserstein distance), or the Jensen-Shannon distance for columns with at most 5 different
 values. A score of 0.1 or more counts as drift. Neither score grows with the number of users,
@@ -74,6 +75,12 @@ def compare(
         # Below that, Evidently switches to significance tests. Their score is a p-value, where
         # *low* means drift, so the comparison with the threshold below would be backwards.
         raise ValueError(f"At least {MIN_USERS:,} users are needed in each window")
+    # Evidently counts per column, without the missing values of the reference.
+    few = [c for c in reference.columns if reference[c].notna().sum() < MIN_USERS]
+    if few:
+        raise ValueError(
+            f"Fewer than {MIN_USERS:,} values that are not missing in the reference: {few}"
+        )
     reference, current = add_missing_columns(reference, current)
     definition = DataDefinition(numerical_columns=list(reference.columns))
     result = Report([DataDriftPreset()]).run(
@@ -89,6 +96,8 @@ def compare(
         config = metric["config"]
         if config["type"] == "evidently:metric_v2:ValueDrift":
             col, score = config["column"], float(metric["value"])
+            if "p_value" in config["method"]:  # a low score would mean drift, see above
+                raise RuntimeError(f"Evidently used a significance test for {col!r}")
             rows.append({
                 "column": col, "score": score, "drifted": score >= config["threshold"],
                 "method": config["method"],

@@ -60,6 +60,31 @@ def test_too_few_users_are_rejected(features):
         compare(features, features.head(1_000))
 
 
+def _with_rare_column(features):
+    full = features.assign(rare=features["weekly_session_count"])
+    sparse = full.copy()
+    sparse.iloc[500:, sparse.columns.get_loc("rare")] = np.nan
+    return full, sparse
+
+
+@pytest.mark.parametrize("current_is_sparse_too", [True, False])
+def test_a_reference_column_with_too_few_values_is_rejected(features, current_is_sparse_too):
+    """Evidently picks its test per column, from the reference values that are not missing.
+
+    4,000 users are enough, but a column with 500 values gets a p-value, where a high score means
+    *no* drift. Unchanged data was reported as drifted, and a real change was not.
+    """
+    full, sparse = _with_rare_column(features)
+    with pytest.raises(ValueError, match="rare"):
+        compare(sparse, sparse if current_is_sparse_too else full)
+
+
+def test_values_lost_in_the_current_window_are_still_reported(features):
+    """Only the reference decides the method. Data that got lost must not become an error."""
+    full, sparse = _with_rare_column(features)
+    assert "rare is missing" in _drifted(full, sparse)
+
+
 def test_different_columns_are_rejected(features):
     with pytest.raises(ValueError, match="different columns"):
         compare(features, features.drop(columns="tier"))
