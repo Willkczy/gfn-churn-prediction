@@ -56,8 +56,8 @@ GFN Churn Prediction — end-to-end ML pipeline predicting user churn on a cloud
 - `users` (50K) — user_id, signup_date, subscription_tier, device_type, region, referral_source, age_group, gender, persona
 - `session_logs` (3.56M) — session_id, user_id, game_id, start_time, end_time, stream_resolution, avg_latency_ms, avg_fps, total_frame_drops, disconnect_count, input_lag_ms, avg_bitrate_mbps, avg_jitter_ms, packet_loss_rate, exit_type
 - `game_catalog` (200) — game_id, game_title, genre, publisher, popularity_tier, supported_max_resolution
-- `subscription_events` (38.7K) — event_id, user_id, event_date, event_type, from_tier, to_tier
-- `payments` (238.9K) — payment_id, user_id, payment_date, amount_usd, payment_type, payment_method, status
+- `subscription_events` (38.5K) — event_id, user_id, event_date, event_type, from_tier, to_tier
+- `payments` (239.0K) — payment_id, user_id, payment_date, amount_usd, payment_type, payment_method, status
 
 ## Important Notes
 - `persona` column in users must be EXCLUDED from model features (data leakage)
