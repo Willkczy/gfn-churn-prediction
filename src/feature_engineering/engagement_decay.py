@@ -13,7 +13,7 @@ from pyspark.sql import DataFrame, SparkSession
 from pyspark.sql import functions as F
 from pyspark.sql.window import Window
 
-from .config import BASELINE_END, BASELINE_WEEKS, DATA_START, OBS_WEEKS
+from src.windows import DEFAULT_WINDOWS, Windows
 
 
 def compute_engagement_features(
@@ -23,10 +23,11 @@ def compute_engagement_features(
     obs_sessions: DataFrame,
     session_features: DataFrame,
     user_date_scaffold: DataFrame,
+    windows: Windows = DEFAULT_WINDOWS,
 ) -> tuple[DataFrame, DataFrame]:
     all_user_weeks = users.select("user_id").crossJoin(
         spark.createDataFrame(
-            [(i,) for i in range(1, OBS_WEEKS + 1)], ["week_num"]
+            [(i,) for i in range(1, windows.obs_weeks + 1)], ["week_num"]
         )
     )
 
@@ -85,17 +86,17 @@ def compute_engagement_features(
 
     # vs_baseline uses raw values (per-user ratio, hot week effect washes out)
     baseline_sessions = sessions.filter(
-        (F.col("start_time").cast("date") >= F.lit(DATA_START))
-        & (F.col("start_time").cast("date") < F.lit(BASELINE_END))
+        (F.col("start_time").cast("date") >= F.lit(windows.baseline_start))
+        & (F.col("start_time").cast("date") < F.lit(windows.obs_start))
     ).withColumn(
         "duration_min",
         (F.unix_timestamp("end_time") - F.unix_timestamp("start_time")) / 60.0,
     )
     user_baseline = baseline_sessions.groupBy("user_id").agg(
-        (F.count("session_id") / F.lit(BASELINE_WEEKS)).alias(
+        (F.count("session_id") / F.lit(windows.baseline_weeks)).alias(
             "baseline_avg_session_count"
         ),
-        (F.sum("duration_min") / F.lit(BASELINE_WEEKS)).alias("baseline_avg_playtime"),
+        (F.sum("duration_min") / F.lit(windows.baseline_weeks)).alias("baseline_avg_playtime"),
     )
     baseline_features = (
         session_features_filled.select(

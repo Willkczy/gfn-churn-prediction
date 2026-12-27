@@ -48,7 +48,25 @@ source of the historical off-by-one decay bug (see §5).
 | Baseline   | 1–4  | Historical reference for trend features (`*_vs_baseline`, `*_wow_change` from week 1 perspective). Sessions here look "normal" for every persona. |
 | Observation | 5–8 | Features are computed here. About-to-churn users start to decay in week 6, 7 or 8 (see §3). |
 | Prediction | 9–10 | Churn label window. `churn = 1` iff a user has zero sessions in weeks 9–10. About-to-churn users reach their final decay level in week 9: 0.0, or 0.15–0.30 for partial churners. |
-| Buffer     | 11–12 | Reserved for retraining simulation in Phase 7. Not used in training or labeling. |
+| Buffer     | 11–12 | Reserved for Phase 7: drift monitoring, and labels of the retraining simulation. Not used by the standard dataset. |
+
+These are the default windows. Since M11 (2026-12-27) they are a parameter, `Windows` in
+[src/windows.py](../src/windows.py): the baseline is always the weeks right before the observation
+window, the prediction window the weeks right after it. The defaults give exactly the same features,
+labels and splits as before (`tests/test_windows.py`, `tests/test_feature_windows.py`).
+
+| Use | Options | Baseline | Observation | Prediction |
+|---|---|---|---|---|
+| Standard dataset | none | 1–4 | 5–8 | 9–10 |
+| Retraining simulation | `--obs-start-week 7` | 3–6 | 7–10 | 11–12 |
+| Drift, the buffer | `--obs-start-week 11 --obs-weeks 2` | 7–10 | 11–12 | after the data, no labels |
+
+- Both the feature pipeline and the dataset pipeline take these options and need the same ones. The dataset
+  pipeline stops if the features were built with other windows.
+- Labels are refused when the prediction window runs past week 12; everybody would count as churned.
+- The `*_last_4w` columns cover the whole observation window, so with `--obs-weeks 2` they cover two weeks.
+  Features of windows with different lengths cannot be compared.
+- `src/dataset/validate.py` only knows 4-week observation windows.
 
 ### Prediction cutoff: 2024-02-26 00:00
 
@@ -80,6 +98,8 @@ The feature-engineering output (`weekly_features.parquet`) uses a **window-local
 | 2 | 6 |
 | 3 | 7 |
 | 4 | 8 |
+
+With other windows, `week_num` 1 is the first week of that observation window.
 
 This is the index baked into `wow_change` (`week_num=1` ⇒ null, no prior week in obs),
 `new_game_trial_rate` (same rule), and the slope/aggregation logic in Phase 3.
@@ -148,6 +168,7 @@ generation gave 12.9%; after the one allowed adjustment it is 13.6% (see
 | `BASELINE_END = OBS_START = 2024-01-29` | same notebooks | Split between baseline (wk 1–4) and obs (wk 5–8) |
 | `OBS_END = 2024-02-26` | same notebooks | End of obs window (= start of pred window) |
 | `PRED_START = 2024-02-26`, `PRED_END = 2024-03-11` | `notebooks/phase3_dataset_construction.ipynb` | Churn label window (weeks 9–10) |
+| `DATA_START`, `DATA_WEEKS`, `Windows` (all window boundaries) | [src/windows.py](../src/windows.py) | Feature and dataset pipelines; the notebooks keep their own copies |
 
 If you change any of these, update **both** the constant and this doc.
 

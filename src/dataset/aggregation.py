@@ -3,12 +3,14 @@
 XGBoost: one row per user. Aggregation by feature type — see
 `configs/feature_spec.md` for the column-by-column rationale.
 
-LSTM: (users, 4 weeks, num_features) tensor. NaN-fill strategy is
+LSTM: (users, weeks, num_features) tensor, 4 weeks by default. NaN-fill strategy is
 also documented in `configs/feature_spec.md`.
 """
 
 import numpy as np
 import pandas as pd
+
+from src.windows import DEFAULT_WINDOWS
 
 # --- Feature column classification ---
 # These lists mirror Section 2 of phase3_dataset_construction.ipynb.
@@ -43,7 +45,7 @@ STATIC_COLS = [
 
 
 def _compute_slope(group: pd.DataFrame) -> float:
-    """Linear slope of total_playtime_min across the 4 obs weeks."""
+    """Linear slope of total_playtime_min across the obs weeks."""
     x = group["week_num"].values.astype(float)
     y = group["total_playtime_min"].values.astype(float)
     n = len(x)
@@ -52,16 +54,27 @@ def _compute_slope(group: pd.DataFrame) -> float:
     )
 
 
-def aggregate_xgboost(
-    weekly_features: pd.DataFrame, labels: pd.DataFrame
+def _require_full_weeks(weekly_features: pd.DataFrame, obs_weeks: int) -> None:
+    n_users = weekly_features["user_id"].nunique()
+    if len(weekly_features) != n_users * obs_weeks:
+        raise ValueError(
+            f"Expected {n_users * obs_weeks} rows ({obs_weeks} weeks x {n_users} users), "
+            f"got {len(weekly_features)}"
+        )
+
+
+def aggregate_features(
+    weekly_features: pd.DataFrame, obs_weeks: int = DEFAULT_WINDOWS.obs_weeks
 ) -> pd.DataFrame:
+    """One row per user with the XGBoost features, without the label."""
     wf = weekly_features
+    _require_full_weeks(wf, obs_weeks)
 
     agg_mean = wf.groupby("user_id")[MEAN_COLS].mean()
 
-    week4 = wf[wf["week_num"] == 4].set_index("user_id")
-    agg_last = week4[LAST_COLS].rename(columns={c: f"{c}_last" for c in LAST_COLS})
-    agg_extra_last = week4[EXTRA_LAST_COLS].rename(
+    last_week = wf[wf["week_num"] == obs_weeks].set_index("user_id")
+    agg_last = last_week[LAST_COLS].rename(columns={c: f"{c}_last" for c in LAST_COLS})
+    agg_extra_last = last_week[EXTRA_LAST_COLS].rename(
         columns={c: f"{c}_last" for c in EXTRA_LAST_COLS}
     )
 
@@ -75,8 +88,15 @@ def aggregate_xgboost(
         .join(agg_extra_last)
         .join(agg_static)
         .join(agg_slope)
-        .join(labels.set_index("user_id"))
     )
+
+
+def aggregate_xgboost(
+    weekly_features: pd.DataFrame,
+    labels: pd.DataFrame,
+    obs_weeks: int = DEFAULT_WINDOWS.obs_weeks,
+) -> pd.DataFrame:
+    return aggregate_features(weekly_features, obs_weeks).join(labels.set_index("user_id"))
 
 
 # LSTM NaN fill strategy (see configs/feature_spec.md)
@@ -91,7 +111,9 @@ _LSTM_FILL_ZERO_TAIL = ["payment_frequency_change"]
 
 
 def reshape_lstm(
-    weekly_features: pd.DataFrame, labels: pd.DataFrame
+    weekly_features: pd.DataFrame,
+    labels: pd.DataFrame,
+    obs_weeks: int = DEFAULT_WINDOWS.obs_weeks,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray, list[str]]:
     """Return (X, y, user_ids, feature_names)."""
     lstm_feature_cols = [
@@ -111,12 +133,8 @@ def reshape_lstm(
     n_users = len(user_ids)
     n_features = len(lstm_feature_cols)
 
-    if len(lstm_df) != n_users * 4:
-        raise ValueError(
-            f"Expected {n_users * 4} rows (4 weeks x {n_users} users), got {len(lstm_df)}"
-        )
-
-    X = lstm_df[lstm_feature_cols].values.reshape(n_users, 4, n_features)
+    _require_full_weeks(lstm_df, obs_weeks)
+    X = lstm_df[lstm_feature_cols].values.reshape(n_users, obs_weeks, n_features)
     y = labels.set_index("user_id").loc[user_ids, "churn"].values
 
     return X, y, user_ids, lstm_feature_cols

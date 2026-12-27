@@ -1,19 +1,24 @@
 """Churn label generation.
 
 `churn = 1` iff a user has zero sessions in the prediction window
-(calendar weeks 9-10). Returned DataFrame is keyed by `user_id` and has
+(calendar weeks 9-10 by default, see `src/windows.py`). Returned DataFrame is keyed by `user_id` and has
 a single `churn` column of {0, 1}.
 """
 
 import pandas as pd
 
-from .config import PRED_END, PRED_START
+from src.windows import DEFAULT_WINDOWS, Windows
 
 
-def compute_churn_labels(users: pd.DataFrame, sessions: pd.DataFrame) -> pd.DataFrame:
+def compute_churn_labels(
+    users: pd.DataFrame, sessions: pd.DataFrame, windows: Windows = DEFAULT_WINDOWS
+) -> pd.DataFrame:
+    if not windows.has_labels:
+        # Without this check, everybody would silently count as churned.
+        raise ValueError(f"The prediction window runs past the data: {windows}")
     pred_sessions = sessions[
-        (sessions["start_time"].dt.date >= PRED_START)
-        & (sessions["start_time"].dt.date < PRED_END)
+        (sessions["start_time"].dt.date >= windows.obs_end)
+        & (sessions["start_time"].dt.date < windows.pred_end)
     ]
     active_in_pred = set(pred_sessions["user_id"].unique())
 

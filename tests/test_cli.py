@@ -11,6 +11,7 @@ import pytest
 from src.data_generation import run_all
 from src.dataset import pipeline as dataset_pipeline
 from src.paths import PROCESSED_DIR, RAW_DIR, REPO_ROOT
+from src.windows import DEFAULT_WINDOWS, Windows
 
 
 @pytest.fixture(autouse=True)
@@ -62,8 +63,16 @@ def test_generation_rejects_bad_env_values(calls, monkeypatch, name, value):
 
 def test_dataset_flags(calls):
     dataset_pipeline.main([])
-    dataset_pipeline.main(["--raw-dir", "r", "--processed-dir", "p"])
+    dataset_pipeline.main(
+        ["--raw-dir", "r", "--processed-dir", "p", "--obs-start-week", "7", "--split-from", "s"]
+    )
     assert calls == [
-        {"raw_dir": RAW_DIR, "processed_dir": PROCESSED_DIR},
-        {"raw_dir": Path("r"), "processed_dir": Path("p")},
+        {
+            "raw_dir": RAW_DIR, "processed_dir": PROCESSED_DIR,
+            "windows": DEFAULT_WINDOWS, "split_from": None,
+        },
+        {
+            "raw_dir": Path("r"), "processed_dir": Path("p"),
+            "windows": Windows(obs_start_week=7), "split_from": Path("s"),
+        },
     ]

@@ -7,11 +7,14 @@ Phase 3 and downstream modeling.
 
 Run inside the Spark dev container (the defaults are the container's paths):
     python -m src.feature_engineering.pipeline [--input-dir DIR] [--output-path PATH]
+        [--obs-start-week N ...]
 """
 
 import argparse
 
 from pyspark.sql import DataFrame, SparkSession
+
+from src.windows import DEFAULT_WINDOWS, Windows, add_window_arguments, windows_from
 
 from .base import build_obs_sessions, build_user_date_scaffold
 from .engagement_decay import compute_engagement_features
@@ -45,18 +48,19 @@ def build_weekly_features(
     games: DataFrame,
     sub_events: DataFrame,
     payments: DataFrame,
+    windows: Windows = DEFAULT_WINDOWS,
 ) -> DataFrame:
-    obs_sessions = build_obs_sessions(sessions)
-    user_date_scaffold = build_user_date_scaffold(spark, users)
+    obs_sessions = build_obs_sessions(sessions, windows)
+    user_date_scaffold = build_user_date_scaffold(spark, users, windows)
 
     session_features = compute_session_features(obs_sessions)
     session_features_filled, engagement_features = compute_engagement_features(
-        spark, users, sessions, obs_sessions, session_features, user_date_scaffold
+        spark, users, sessions, obs_sessions, session_features, user_date_scaffold, windows
     )
     streaming_features = compute_streaming_features(obs_sessions)
     game_features = compute_game_features(obs_sessions, games)
     volatility_features = compute_volatility_features(obs_sessions, user_date_scaffold)
-    payment_features = compute_payment_features(spark, users, sub_events, payments)
+    payment_features = compute_payment_features(spark, users, sub_events, payments, windows)
 
     weekly_features = (
         session_features_filled.join(
@@ -74,7 +78,9 @@ def build_weekly_features(
 def run(
     input_dir: str = DEFAULT_INPUT_DIR,
     output_path: str = DEFAULT_OUTPUT_PATH,
+    windows: Windows = DEFAULT_WINDOWS,
 ) -> None:
+    print(f"Windows: {windows}")
     spark = (
         SparkSession.builder.appName("gfn-feature-engineering")
         .master("local[*]")
@@ -88,7 +94,7 @@ def run(
     payments = spark.read.parquet(f"{input_dir}/payments.parquet")
 
     weekly_features = build_weekly_features(
-        spark, users, sessions, games, sub_events, payments
+        spark, users, sessions, games, sub_events, payments, windows
     )
     weekly_features.cache()
     n_rows = weekly_features.count()
@@ -114,8 +120,9 @@ def main(argv: list[str] | None = None) -> None:
         default=DEFAULT_OUTPUT_PATH,
         help="weekly_features.parquet to write, overwritten (default: %(default)s)",
     )
+    add_window_arguments(parser)
     args = parser.parse_args(argv)
-    run(input_dir=args.input_dir, output_path=args.output_path)
+    run(args.input_dir, args.output_path, windows_from(args))
 
 
 if __name__ == "__main__":

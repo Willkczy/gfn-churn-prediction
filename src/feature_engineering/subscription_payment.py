@@ -1,6 +1,6 @@
 """Section 6: Subscription & Payment.
 
-Produces 10 user-level features (broadcast to all 4 obs-window weeks):
+Produces 10 user-level features (broadcast to every obs-window week):
     current_tier_numeric, days_since_signup,
     tier_changes_count, has_downgraded,
     total_spend_last_4w, payment_count_last_4w,
@@ -9,12 +9,15 @@ Produces 10 user-level features (broadcast to all 4 obs-window weeks):
 
 `days_since_last_payment` and `payment_frequency_change` stay null for users
 with zero payments — that null itself is a meaningful churn signal.
+
+The `_last_4w` columns cover the whole observation window, which is 4 weeks by default. The
+names do not change with other window lengths.
 """
 
 from pyspark.sql import DataFrame, SparkSession
 from pyspark.sql import functions as F
 
-from .config import BASELINE_END, DATA_START, OBS_END, OBS_START, OBS_WEEKS
+from src.windows import DEFAULT_WINDOWS, Windows
 
 
 def compute_payment_features(
@@ -22,6 +25,7 @@ def compute_payment_features(
     users: DataFrame,
     sub_events: DataFrame,
     payments: DataFrame,
+    windows: Windows = DEFAULT_WINDOWS,
 ) -> DataFrame:
     # --- 6a. User-level static features ---
     user_static = (
@@ -34,15 +38,15 @@ def compute_payment_features(
         )
         .withColumn(
             "days_since_signup",
-            F.datediff(F.lit(OBS_START), F.col("signup_date")),
+            F.datediff(F.lit(windows.obs_start), F.col("signup_date")),
         )
         .select("user_id", "current_tier_numeric", "days_since_signup")
     )
 
     # --- 6b. Subscription events (obs window only) ---
     obs_sub_events = sub_events.filter(
-        (F.col("event_date") >= F.lit(OBS_START))
-        & (F.col("event_date") < F.lit(OBS_END))
+        (F.col("event_date") >= F.lit(windows.obs_start))
+        & (F.col("event_date") < F.lit(windows.obs_end))
     )
     sub_features = obs_sub_events.groupBy("user_id").agg(
         F.count("event_id").alias("tier_changes_count"),
@@ -53,8 +57,8 @@ def compute_payment_features(
 
     # --- 6c. Payment aggregates (obs window only) ---
     obs_payments = payments.filter(
-        (F.col("payment_date") >= F.lit(OBS_START))
-        & (F.col("payment_date") < F.lit(OBS_END))
+        (F.col("payment_date") >= F.lit(windows.obs_start))
+        & (F.col("payment_date") < F.lit(windows.obs_end))
     )
     payment_agg = obs_payments.groupBy("user_id").agg(
         F.sum(
@@ -68,7 +72,7 @@ def compute_payment_features(
             "refund_count"
         ),
         F.datediff(
-            F.lit(OBS_END),
+            F.lit(windows.obs_end),
             F.max(F.when(F.col("status") == "success", F.col("payment_date"))),
         ).alias("days_since_last_payment"),
     )
@@ -76,8 +80,8 @@ def compute_payment_features(
     # --- 6d. Payment frequency change vs baseline ---
     baseline_payment_count = (
         payments.filter(
-            (F.col("payment_date") >= F.lit(DATA_START))
-            & (F.col("payment_date") < F.lit(BASELINE_END))
+            (F.col("payment_date") >= F.lit(windows.baseline_start))
+            & (F.col("payment_date") < F.lit(windows.obs_start))
         )
         .groupBy("user_id")
         .agg(F.count("payment_id").alias("baseline_payment_count"))
@@ -117,6 +121,6 @@ def compute_payment_features(
     )
 
     week_scaffold = spark.createDataFrame(
-        [(i,) for i in range(1, OBS_WEEKS + 1)], ["week_num"]
+        [(i,) for i in range(1, windows.obs_weeks + 1)], ["week_num"]
     )
     return sub_pay_features.crossJoin(week_scaffold)
