@@ -39,7 +39,7 @@ The pipeline generates 5 relational tables simulating a cloud gaming streaming s
 | `subscription_events` | Plan changes (upgrade/downgrade/cancel) | 38.7K | Temporally-biased toward churn patterns |
 | `payments` | Transaction records | 238.9K | Persona-driven failure/refund rates |
 
-Data generation supports two scales — `small` (50K users) for fast development iteration and `full` (200K users, 30M+ sessions) for PySpark practice at realistic scale.
+Data generation supports two scales — `small` (50K users) for fast development iteration and `full` (200K users, 14.3M sessions) for PySpark practice at realistic scale. Timings and results of the full run are in [docs/full_scale_run.md](docs/full_scale_run.md).
 
 ## Tech Stack
 
@@ -113,8 +113,8 @@ uv sync
 # Small scale (50K users, ~3.5M sessions) — takes ~3 minutes
 uv run python -m src.data_generation.run_all
 
-# Full scale (200K users, ~30M+ sessions) — for Spark practice
-uv run python -m src.data_generation.run_all --scale full
+# Full scale (200K users, 14.3M sessions) — for Spark practice. Without --output-dir it overwrites data/raw/
+uv run python -m src.data_generation.run_all --scale full --output-dir data/full/raw
 ```
 
 Generated data is saved to `data/raw/` in Parquet format. `--seed` and `--output-dir` change the random seed and the target folder. The `SCALE` and `SEED` environment variables still work; a flag wins over its variable.

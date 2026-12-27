@@ -94,3 +94,31 @@ def test_full_churners_have_no_ghost_sessions():
 
     labels = compute_churn_labels(users, sessions).set_index("user_id")["churn"]
     assert (labels[full_churners] == 1).all()
+
+
+def _mixed_users(n: int) -> pd.DataFrame:
+    users = _users(n)
+    users["persona"] = np.resize(["hardcore", "regular", "casual", "about_to_churn"], n)
+    users["subscription_tier"] = np.resize(["free", "priority", "ultimate"], n)
+    return users
+
+
+@pytest.mark.parametrize("users_per_chunk", [1, 7, 40])
+def test_chunk_size_does_not_change_the_sessions(users_per_chunk):
+    """Chunks only limit memory: values, order, ids and dtypes have to stay the same."""
+    users, games = _mixed_users(40), generate_game_catalog(seed=42)
+    whole = generate_session_logs(users, games, seed=42, users_per_chunk=1_000)
+    chunked = generate_session_logs(users, games, seed=42, users_per_chunk=users_per_chunk)
+    pd.testing.assert_frame_equal(chunked, whole)
+
+
+def test_first_session_ids_follow_the_user_order():
+    """Ids are numbered before sorting by time, across chunks without gaps or repeats."""
+    users = _mixed_users(20)
+    sessions = generate_session_logs(
+        users, generate_game_catalog(seed=42), seed=42, users_per_chunk=3
+    )
+    by_id = sessions.sort_values("session_id")
+    assert by_id["session_id"].tolist() == [f"S{i:08d}" for i in range(1, len(sessions) + 1)]
+    assert by_id["user_id"].is_monotonic_increasing
+    assert sessions["start_time"].is_monotonic_increasing
