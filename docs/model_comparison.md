@@ -50,7 +50,7 @@ The rule asks for the simplest candidate whose range of "best minus this model" 
 | Logistic regression | +0.048 | +0.035 to +0.061 | +0.038 | +0.021 to +0.052 | not a candidate |
 
 With test users only, or with the same seeds for all models, the ranges change but the recommendation does not. For
-"best minus B" they are +0.006 to +0.017 and +0.008 to +0.019 with test users only, and −0.007 to +0.029 and −0.007
+"best minus B" they are +0.006 to +0.017 and +0.008 to +0.020 with test users only, and −0.007 to +0.029 and −0.007
 to +0.033 with the same seeds.
 
 **Reference:** knowing only each user's persona, which no model may see, gives a PR-AUC of 0.690 and 0.689. Logistic
