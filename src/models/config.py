@@ -54,3 +54,16 @@ LSTM_TRAIN_PARAMS: dict = {
     "early_stopping_patience": 5,  # epochs on val PR-AUC plateau
     "grad_clip_norm": 1.0,
 }
+
+# Fixed and committed before the first LSTM training run; do not change them after
+# seeing results. The first seed is the model saved as `lstm_v1`, whatever it scores.
+# The other four only measure how much the numbers move by chance. All five are scored
+# on test together, once, at the final evaluation.
+LSTM_SEEDS: tuple[int, ...] = (SEED, 0, 1, 2, 3)
+
+# ---------------------------------------------------------------------------
+# Evaluation
+# ---------------------------------------------------------------------------
+# Pre-registered on 2026-07-05 (IMPLEMENTATION_PLAN.md, M7): models are compared on
+# recall at this precision, with the threshold chosen on val.
+PRECISION_FLOOR = 0.75

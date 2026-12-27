@@ -3,12 +3,14 @@
 `compute_metrics` returns a dict that is JSON-serializable for persistence
 under models/<name>_metrics.json. `find_best_threshold` is used by ensemble
 glue code (and per-model evaluation) to pick a deployment threshold on
-val before reporting test metrics.
+val before reporting test metrics. `recall_at_precision` is the measure the
+models are compared on (IMPLEMENTATION_PLAN.md, M7).
 """
 
 from __future__ import annotations
 
 import json
+import warnings
 from pathlib import Path
 
 import numpy as np
@@ -16,6 +18,7 @@ from sklearn.metrics import (
     average_precision_score,
     confusion_matrix,
     f1_score,
+    precision_recall_curve,
     precision_score,
     recall_score,
     roc_auc_score,
@@ -39,6 +42,32 @@ def find_best_threshold(
         if v > best_v:
             best_v, best_t = v, t
     return float(best_t), float(best_v)
+
+
+def recall_at_precision(
+    y_true: np.ndarray, y_proba: np.ndarray, precision_floor: float
+) -> tuple[float, float]:
+    """Highest recall reachable while precision stays at or above `precision_floor`.
+
+    Returns (recall, threshold); flagging `y_proba >= threshold` reproduces both. If
+    several thresholds give that recall, the highest one (best precision) is returned.
+    Returns (0.0, nan) with a warning if no threshold reaches the floor.
+
+    Pick the threshold on val and apply it to test. Calling this on test would choose
+    the threshold on test.
+    """
+    precision, recall, thresholds = precision_recall_curve(y_true, y_proba)
+    # The curve ends with an artificial (precision 1, recall 0) point without a threshold.
+    precision, recall = precision[:-1], recall[:-1]
+
+    reachable = precision >= precision_floor
+    if not reachable.any():
+        warnings.warn(f"No threshold reaches precision {precision_floor}", stacklevel=2)
+        return 0.0, float("nan")
+
+    best_recall = recall[reachable].max()
+    best = np.flatnonzero(reachable & (recall == best_recall))[-1]  # thresholds ascend
+    return float(best_recall), float(thresholds[best])
 
 
 def compute_metrics(

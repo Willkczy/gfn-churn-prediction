@@ -3,7 +3,7 @@ import json
 import numpy as np
 import pytest
 
-from src.models.evaluate import compute_metrics, find_best_threshold
+from src.models.evaluate import compute_metrics, find_best_threshold, recall_at_precision
 
 
 def test_compute_metrics_hand_checked_confusion_matrix():
@@ -48,3 +48,52 @@ def test_metrics_dict_round_trips_through_json():
     round_tripped = json.loads(json.dumps(metrics))
 
     assert round_tripped == metrics
+
+
+# Sorted by score, the labels are 1 1 0 1 0 1 0. Flagging the top k gives
+# precision 1/1, 2/2, 2/3, 3/4, 3/5, 4/6, 4/7 and recall 1/4, 2/4, 2/4, 3/4, 3/4, 4/4, 4/4.
+RANKED_Y = np.array([1, 1, 0, 1, 0, 1, 0])
+RANKED_PROBA = np.array([0.9, 0.8, 0.7, 0.6, 0.5, 0.4, 0.3])
+
+
+@pytest.mark.parametrize(
+    ("floor", "expected_recall", "expected_threshold"),
+    [
+        (0.75, 0.75, 0.6),  # precision is exactly at the floor; it dipped to 2/3 before that
+        (0.76, 0.50, 0.8),
+        (0.60, 1.00, 0.4),
+        (0.0, 1.00, 0.4),  # 0.3 also has recall 1, but flags one more non-churner
+    ],
+)
+def test_recall_at_precision_known_answers(floor, expected_recall, expected_threshold):
+    order = np.random.default_rng(0).permutation(len(RANKED_Y))  # input order must not matter
+
+    recall, threshold = recall_at_precision(RANKED_Y[order], RANKED_PROBA[order], floor)
+
+    assert recall == pytest.approx(expected_recall)
+    assert threshold == pytest.approx(expected_threshold)
+
+
+def test_recall_at_precision_threshold_reproduces_the_recall():
+    rng = np.random.default_rng(1)
+    y_true = (rng.random(500) < 0.2).astype(int)
+    # float32 with ties, like the model outputs
+    y_proba = np.round(0.3 * y_true + 0.7 * rng.random(500), 2).astype(np.float32)
+
+    recall, threshold = recall_at_precision(y_true, y_proba, 0.6)
+    metrics = compute_metrics(y_true, y_proba, threshold=threshold)
+
+    assert metrics["recall"] == pytest.approx(recall)
+    assert metrics["precision"] >= 0.6
+
+
+def test_recall_at_precision_unreachable_floor_warns():
+    # The highest score belongs to a non-churner, so precision never exceeds 1/2.
+    y_true = np.array([0, 1, 0])
+    y_proba = np.array([0.9, 0.8, 0.1])
+
+    with pytest.warns(UserWarning, match="precision 0.9"):
+        recall, threshold = recall_at_precision(y_true, y_proba, 0.9)
+
+    assert recall == 0.0
+    assert np.isnan(threshold)

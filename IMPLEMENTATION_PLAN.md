@@ -473,7 +473,7 @@ Nothing in this milestone runs before this checkpoint.
 | M3 | MLflow early | — |
 | M4 | Done 2026-12-25, **AUC band missed** (test 0.9400, band 0.85–0.93); churn 13.62% in band | CP2 passed; CP3: owner waived the AUC miss, M5–M7 may continue on v2 |
 | M5 | SHAP on v2 | — |
-| M6 | LSTM | — |
+| M6 | Done 2026-12-25 — LSTM on v2, five fixed seeds; test AUC 0.9522. v2 still has its AUC band missed (waived at CP3) | — |
 | M7 | Ensemble, pre-registered recall@P≥0.75 test | CP4: outcome → user |
 | M8 | Paths/CLI/validate.py cleanup | — |
 | M9 | Full-scale 200K run | ask before overwriting data/raw |
