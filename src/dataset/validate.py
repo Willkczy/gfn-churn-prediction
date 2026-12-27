@@ -394,7 +394,10 @@ def labels_stratified(d: Datasets) -> str:
     rates = {s: d.xgb[s]["churn"].mean() for s in SPLITS}
     text = ", ".join(f"{s} {r:.2%}" for s, r in rates.items())
     spread = max(rates.values()) - min(rates.values())
-    _require(spread < 0.005, f"churn rates differ by 0.5 pp or more: {text}")
+    # Splits hold whole users, so the rates of small splits differ by up to 3 users even when the
+    # split is right. That only matters below 600 users per split (`--scale tiny`).
+    limit = max(0.005, 3 / min(len(d.xgb[s]) for s in SPLITS))
+    _require(spread < limit, f"churn rates differ by {limit * 100:.1f} pp or more: {text}")
     return f"churn rate: {text}"
 
 

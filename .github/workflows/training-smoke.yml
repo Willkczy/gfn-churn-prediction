@@ -1,0 +1,47 @@
+name: Training smoke test
+
+# Manual only. A nightly schedule is the owner's decision (IMPLEMENTATION_PLAN.md, M11 step 1).
+# GitHub shows the "Run workflow" button only once this file is on the default branch.
+on:
+  workflow_dispatch:
+
+jobs:
+  training-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      SMOKE_DIR: ${{ github.workspace }}/smoke
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v4
+
+      - name: Install Java for Spark
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Install dependencies
+        run: uv sync
+
+      - name: Generate 2,000 users
+        run: uv run python -m src.data_generation.run_all --scale tiny --seed 42 --output-dir "$SMOKE_DIR/raw"
+
+      # Spark is not a dependency of the project. It gets its own environment, with the Spark
+      # version of infrastructure/docker/Dockerfile and a Python that Spark 3.5 supports.
+      - name: Weekly features (Spark)
+        run: >
+          uv run --no-project --python 3.11 --with pyspark==3.5.6
+          python -m src.feature_engineering.pipeline
+          --input-dir "$SMOKE_DIR/raw" --output-path "$SMOKE_DIR/processed/weekly_features.parquet"
+
+      - name: Labels and splits
+        run: uv run python -m src.dataset.pipeline --raw-dir "$SMOKE_DIR/raw" --processed-dir "$SMOKE_DIR/processed"
+
+      - name: Validate the dataset
+        run: uv run python -m src.dataset.validate --raw-dir "$SMOKE_DIR/raw" --processed-dir "$SMOKE_DIR/processed"
+
+      - name: Short XGBoost fit with a sanity floor
+        run: uv run python -m src.models.training_smoke --processed-dir "$SMOKE_DIR/processed"

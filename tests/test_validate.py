@@ -129,7 +129,7 @@ def _put_nan_in_lstm(d):
 
 
 def _unbalance_val(d):
-    d.xgb["val"]["churn"] = 0
+    d.xgb["val"]["churn"] = 1
 
 
 def _churn_hardcore_users(d):
@@ -203,6 +203,23 @@ def test_every_check_has_a_breakage_case():
 def test_broken_data_is_reported(data, name):
     BREAKAGES[name](data)
     assert name in run_checks(data)
+
+
+@pytest.mark.parametrize(
+    "n_users, extra_churners, passes",
+    [
+        (7_500, 37, True), (7_500, 38, False),  # 0.5 pp, as for the 50K and 200K datasets
+        (600, 2, True), (600, 4, False),
+        (300, 2, True), (300, 4, False),  # `--scale tiny`: a user is 0.33 pp, rounding is not an error
+    ],
+)
+def test_allowed_churn_rate_difference(data, n_users, extra_churners, passes):
+    def split(churners):
+        return pd.DataFrame({"churn": np.arange(n_users) < churners}, dtype=int)
+
+    xgb = {"train": split(30), "val": split(30), "test": split(30 + extra_churners)}
+    result = run_checks(dataclasses.replace(data, xgb=xgb))
+    assert ("labels_stratified" not in result) == passes
 
 
 def test_missing_column_is_a_failure_not_a_crash(data):
