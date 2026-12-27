@@ -111,8 +111,9 @@ Looked at after the scores were known. These are explanations, not tested claims
 ## Independent check (2026-12-27)
 
 A second session tried to refute this page. The recommendation stands. Every table and range reproduces with separate
-code, all 25 models retrain bit for bit, and the features do not change when everything after the cutoff is deleted
-from the raw data. The rules, the settings and the results are unchanged. It narrows what the result means:
+code, all 25 models retrain bit for bit, and the features do not change when every session, payment and event that
+*starts* after the cutoff is deleted from the raw data. (That test misses sessions running across the cutoff; see
+"Second review".) The rules, the settings and the results are unchanged. It narrows what the result means:
 
 - **"The rule recommends the LSTM" means little more than "the LSTM has the highest mean".** Seeds alone push the upper
   end of B's range 0.016–0.018 above its mean difference. To end below 0.01, B would have had to be the best model
@@ -124,8 +125,33 @@ from the raw data. The rules, the settings and the results are unchanged. It nar
   pair it loses has the LSTM that stopped after its first epoch (seed 0).
 - **What would separate B and C:** roughly 20 seeds each and a new population (an estimate from the spread of five seeds).
 
+## Second review (2026-12-27)
+
+A review by another model (Codex) recomputed every table here with its own code and confirmed them. It found one real
+error in the features, which all five models share:
+
+**The features know a little of the future.** 19,267 sessions of 13,855 users were still running at the cutoff,
+2024-02-26 00:00. Their length is cut there, but their exit type, disconnects, frame drops and average quality are
+values for the whole session, so they include what happened after the cutoff. 4,827 of these sessions ended abnormally.
+`configs/temporal_conventions.md` listed this as a known limit, but this page did not, and claimed more than was tested.
+
+How much it matters, checked on **val only**: the eight quality columns of week 8 were rebuilt from the sessions that
+had ended by the cutoff, and the models were trained again on both versions (same settings and seeds, on a Mac).
+
+| Val PR-AUC, mean of five seeds (lowest–highest) | As used here | Without the unfinished sessions |
+|---|---|---|
+| Logistic regression | 0.700 | 0.699 |
+| A, XGBoost | 0.706 (0.702–0.712) | 0.705 (0.699–0.713) |
+| B, XGBoost on weekly values | 0.726 (0.711–0.733) | 0.721 (0.711–0.730) |
+| **C, LSTM** | **0.736** (0.708–0.749) | **0.729** (0.707–0.746) |
+
+The order stays the same and the changes are smaller than the spread between seeds. The two test populations were not scored
+again, so their numbers above still contain the error. It is not fixed yet: that changes the features, so it needs a new
+data version, and all models have to be trained again.
+
 ## Limits
 
+- The features contain some information from after the cutoff; see "Second review".
 - Everything in the plan's "Limits known in advance" applies. The LSTM still gets the misleading fill values, so
   C and D may be slightly underestimated.
 - One draw of training users and one training period. The ranges do not cover another one.
@@ -134,13 +160,25 @@ from the raw data. The rules, the settings and the results are unchanged. It nar
 
 ## Reproduce
 
-Build the populations with the commands in the plan, then:
+**The tables, from the saved scores.** Needs `models/comparison_v2_1_*` and the populations, built with the commands in the
+plan. No model is trained:
 
 ```bash
-uv run python -m src.models.comparison train                # refuses to overwrite existing models
-uv run python -m src.models.comparison score                # refuses to score twice
 uv run python -m src.evaluation.comparison_report           # about 6 minutes
 uv run python -m src.evaluation.comparison_report --log     # MLflow
 ```
+
+**The whole comparison again,** in a folder of its own. Without `--output-dir`, `train` stops in every clone, because
+the frozen choices of this comparison are in git (`docs/model_comparison_frozen.json`):
+
+```bash
+uv run python -m src.models.comparison train --output-dir scratch/repeat
+uv run python -m src.models.comparison score --output-dir scratch/repeat
+uv run python -m src.evaluation.comparison_report --output-dir scratch/repeat
+```
+
+On the machine of the first run the models come out bit for bit the same. On another one they do not: on a Mac, A has a mean
+val PR-AUC of 0.706 instead of 0.709 and B 0.726 instead of 0.727, with the same data, code and package versions. The cause was not
+isolated. On macOS, set `OMP_NUM_THREADS=1`; otherwise loading XGBoost and PyTorch together can crash.
 
 Files: `models/comparison_v2_1_*`. MLflow: 26 runs with the tag `role=model-comparison`.

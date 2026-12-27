@@ -7,7 +7,7 @@ Run on 2026-12-27. `data/raw` and `data/processed` were not touched: everything 
 - **The pipeline handles 200,000 users (14,287,347 sessions) on one 4-CPU machine.** Spark needed no tuning. The
   session generator did not fit in memory and had to be changed.
 - **The data keeps its shape.** Churn is 13.75% (band 13–18%; 13.62% with 50K users) and all 27 validation checks pass.
-- **Four times the users make XGBoost better:** test PR-AUC 0.733 against 0.709, a difference of +0.024 with a 95%
+- **Four times the users make XGBoost better:** test PR-AUC 0.733 against 0.709, a difference of +0.023 with a 95%
   range of +0.014 to +0.035. Train and val both grew. The training users alone give +0.016 (+0.008 to +0.024), and part
   of the gain comes from early stopping being unsteady on small data; see "Independent check".
 - **The data is still easier than planned.** v2 missed its AUC band (test 0.9400, band 0.85–0.93); the owner waived
@@ -124,15 +124,17 @@ tested. v2 missed its AUC band (test 0.9400, band 0.85–0.93); the owner waived
 | **PR-AUC**, mean | **0.733** | 0.709 | 0.717 |
 | PR-AUC, lowest–highest | 0.729–0.735 | 0.689–0.723 | 0.696–0.726 |
 | ROC-AUC, mean | 0.956 | 0.953 | 0.954 |
-| Recall when flagging 13.75% of the users | 0.746 | 0.738 | 0.741 |
+| Recall when flagging 13.75% of the users | 0.745 | 0.738 | 0.741 |
 | Trees, lowest–highest | 107–167 | 9–248 | 19–204 |
 
 | Difference | PR-AUC | 95% range |
 |---|---|---|
-| **`full` − `quarter`** | **+0.024** | **+0.014 to +0.035** |
+| **`full` − `quarter`** | **+0.023** | **+0.014 to +0.035** |
 | `full` − `quarter_full_val` (more training users only) | +0.016 | +0.008 to +0.024 |
 | `quarter_full_val` − `quarter` (larger val set only) | +0.008 | −0.001 to +0.020 |
 
+- The differences are rounded after subtracting: 0.7329 − 0.7094 = 0.0235, or 0.02349 before rounding. Until
+  2026-12-27 this page said +0.024, and 0.746 for the recall of `full` (0.7455).
 - **Even the weakest `full` model beats the best `quarter` model** (0.729 against 0.723).
 - **More training users help on their own.** For the larger val set alone, no difference is shown.
 - **The seed matters less with more data.** Changing only the seed moves the `full` models by 0.006 and the models of
@@ -146,7 +148,7 @@ tested. v2 missed its AUC band (test 0.9400, band 0.85–0.93); the owner waived
 - Not that XGBoost now matches the LSTM. The LSTM was not trained on this data, and these scores cannot be compared
   with other pages, because the test users differ.
 - Not that the Phase 4 criterion is met. It stays **not met**.
-- Not that four times the *training* users give +0.024. That is the gain from more train and more val users together.
+- Not that four times the *training* users give +0.023. That is the gain from more train and more val users together.
 - Not why more users help. More trees and better trees were not separated.
 
 Recomputed from the saved scores with scikit-learn and a separate resampling: same means, range +0.014 to +0.035.
@@ -169,7 +171,7 @@ stopping, every model read at the same number of trees. This is not part of the 
 - More training users still help, but by about as much as the 0.01 margin, not clearly more.
 - 100 trees score about 0.02 higher than 25, so a model that stops after 9–26 trees loses about that much. The
   usual 50K-user models often stop there.
-- Val and test are different users, so these numbers cannot be subtracted from the +0.024.
+- Val and test are different users, so these numbers cannot be subtracted from the +0.023.
 
 **Timings hold for a quiet machine.** Repeats next to other jobs took 45–60% longer, with the same CPU time for Spark (908 s
 against 910 s). The quiet times were checked against the saved logs but not measured again.

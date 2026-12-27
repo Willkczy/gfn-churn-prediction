@@ -67,7 +67,10 @@ labels and splits as before (`tests/test_windows.py`, `tests/test_feature_window
 - Labels are refused when the prediction window runs past week 12; everybody would count as churned.
 - The `*_last_4w` columns cover the whole observation window, so with `--obs-weeks 2` they cover two weeks.
   Features of windows with different lengths cannot be compared.
-- `src/dataset/validate.py` only knows 4-week observation windows.
+- `src/dataset/validate.py` only knows 4-week observation windows. Give it the same `--obs-start-week`: it counts the
+  labels again from the raw sessions.
+- The dataset pipeline also stops if a day of the prediction window has no session at all, because the raw data is then
+  incomplete. It does not notice data missing for a part of a day.
 
 ### Prediction cutoff: 2024-02-26 00:00
 
@@ -84,7 +87,9 @@ Features may only use what is known at the end of week 8.
   low compared with the other weeks.
 - **Known limit:** the per-session columns (exit type, disconnects, frame drops, average latency, …)
   are single values for the whole session and cannot be split at the cutoff. For a session still
-  running at the cutoff they include what happened after it.
+  running at the cutoff they include what happened after it. This is a leak, not only a limit: 19,267 sessions of
+  13,855 users in the standard window. It is small (see "Second review" in `docs/model_comparison.md`) and still in
+  `v2.1`. To fix with the next data version: take these columns only from sessions that ended by the cutoff.
 - The churn label also goes by start time. A session that runs past the cutoff does not make a user
   active in the prediction window.
 

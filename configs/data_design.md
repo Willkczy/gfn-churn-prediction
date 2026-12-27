@@ -51,7 +51,11 @@ These create realistic sequential dependencies — important for LSTM:
 ### Bad experience → skip next session
 - Triggered when exit_type is crash/disconnect or latency > 120ms
 - Next session has **35% chance to be skipped entirely**
-- Creates realistic gaps in session sequences
+- Creates gaps in session sequences
+- **"Next" means next in the order of generation, not in time.** The day and hour of each session are drawn afterwards, so
+  a bad session on Sunday can remove one that would have been on Monday of the same week. In weeks 5–8, 549,927 of 1.28M
+  sessions start before the one generated just before them. Do not explain a gap in time as the reaction to the
+  session before it.
 
 **Implication for modeling**: Session-level features (latency, exit type) causally affect engagement features (session count, inactive days). LSTM should capture this sequential dependency.
 
@@ -90,7 +94,15 @@ Sessions/week is drawn once per user and clamped to at least 1. Each week then a
 
 **Payment failure/refund rates**: hardcore 2%/1%, regular 3%/2%, casual 5%/3%, about_to_churn **10%/8%**
 
-**Temporal bias**: Downgrades biased toward 2nd half of window. Cancels biased toward last third. About_to_churn users have 50% chance to skip 3rd month subscription payment.
+**Temporal bias**: Downgrades biased toward 2nd half of window. Cancels biased toward last third.
+
+**Two rules that do not work as intended in v2** (found 2026-12-27; to fix with the next data version, because it changes the raw
+data):
+- About_to_churn users were meant to skip the 3rd monthly payment with a 50% chance. The code records the payment first and then
+  ends a loop that is over anyway, so **nobody skips it**: all 3,711 paying about_to_churn users have three payments.
+- The upgrade is applied before the date of the downgrade is drawn. For 106 of the 459 users with both, the downgrade
+  starts from the upgraded plan but is dated *before* the upgrade. 25 users who started on the free tier have
+  downgraded before the prediction cutoff because of an upgrade after it.
 
 **Implication for modeling**: Payment failure rate and downgrade/cancel events are strong churn signals. Payment frequency decline over time is a key feature.
 

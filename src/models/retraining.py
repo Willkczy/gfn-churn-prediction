@@ -23,7 +23,6 @@ import numpy as np
 import pandas as pd
 import xgboost as xgb
 
-from src.dataset.pipeline import load_split_ids
 from src.evaluation.resampling import RankedScores, percentile_range
 from src.paths import REPO_ROOT
 
@@ -66,11 +65,41 @@ def load_old_models(
 
 
 def require_same_split(processed_dir: Path, standard_dir: Path) -> None:
-    """Otherwise the old model could have been trained on the users it is tested on."""
-    new, standard = load_split_ids(processed_dir), load_split_ids(standard_dir)
-    for name, ids in standard.items():
-        if set(ids) != set(new[name]):
+    """Otherwise the old model could have been trained on the users it is tested on.
+
+    Checks the files that are trained on and scored here, not the LSTM files beside them.
+    """
+    seen: set[str] = set()
+    for name in ("train", "val", "test"):
+        new, standard = (
+            pd.read_parquet(folder / f"xgboost_{name}.parquet", columns=[]).index
+            for folder in (processed_dir, standard_dir)
+        )
+        if set(new) != set(standard):
             raise ValueError(f"{name}: not the users of {standard_dir}. Build with --split-from")
+        if new.has_duplicates or not seen.isdisjoint(new):
+            raise ValueError(f"{name}: a user appears twice, here or in another split")
+        seen.update(new)
+
+
+def require_later_window(processed_dir: Path, standard_dir: Path) -> None:
+    """The new window starts two weeks later, so its weeks 1-2 are weeks 3-4 of the standard one.
+
+    Compares the sessions of every user in those two weeks. This also fails if the two datasets
+    come from different raw data.
+    """
+    new, standard = (
+        pd.read_parquet(
+            folder / "weekly_features.parquet",
+            columns=["user_id", "week_num", "weekly_session_count"],
+        ).pivot(index="user_id", columns="week_num", values="weekly_session_count")
+        for folder in (processed_dir, standard_dir)
+    )
+    same_users = new.index.equals(standard.index)
+    if not same_users or (new[[1, 2]].to_numpy() != standard[[3, 4]].to_numpy()).any():
+        raise ValueError(
+            f"{processed_dir} is not {standard_dir} two weeks later. Build with --obs-start-week 7"
+        )
 
 
 def recent_sessions(processed_dir: Path) -> pd.Series:
@@ -157,6 +186,7 @@ def run(
     if existing:
         raise FileExistsError(f"Already trained and scored: {existing}. Test is scored once")
     require_same_split(processed_dir, standard_dir)
+    require_later_window(processed_dir, standard_dir)
     old = load_old_models(models_dir, frozen_path)
 
     train, val = (load_xgb_split(s, processed_dir) for s in ("train", "val"))

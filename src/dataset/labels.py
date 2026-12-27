@@ -5,9 +5,23 @@
 a single `churn` column of {0, 1}.
 """
 
+import datetime
+
 import pandas as pd
 
 from src.windows import DEFAULT_WINDOWS, Windows
+
+
+def prediction_days_without_sessions(
+    sessions: pd.DataFrame, windows: Windows = DEFAULT_WINDOWS
+) -> list[datetime.date]:
+    """Days of the prediction window on which nobody played.
+
+    With thousands of users that means the raw data is incomplete, and everybody who only played
+    on the missing days would count as churned. Data missing for a part of a day is not noticed.
+    """
+    days = pd.date_range(windows.obs_end, windows.pred_end, inclusive="left")
+    return [day.date() for day in days.difference(sessions["start_time"].dt.normalize().unique())]
 
 
 def compute_churn_labels(

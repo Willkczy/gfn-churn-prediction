@@ -43,6 +43,28 @@ STATIC_COLS = [
     "days_since_last_payment", "payment_frequency_change",
 ]
 
+XGB_FEATURE_COLS = [
+    *MEAN_COLS,
+    *(f"{c}_last" for c in LAST_COLS + EXTRA_LAST_COLS),
+    *STATIC_COLS,
+    "playtime_slope",
+]
+
+# Every column the LSTM may see, in the order of weekly_features.parquet. The saved LSTM models and
+# scalers depend on this order.
+LSTM_FEATURE_COLS = [
+    "weekly_session_count", "avg_session_duration_min", "total_playtime_min",
+    "peak_hour_ratio", "weekend_ratio", "session_regularity",
+    "weekly_session_count_norm", "total_playtime_min_norm",
+    "session_count_wow_change", "playtime_wow_change",
+    "session_count_vs_baseline", "playtime_vs_baseline", "longest_inactive_days",
+    "avg_latency", "avg_fps", "frame_drop_rate", "disconnect_rate",
+    "avg_bitrate", "avg_jitter", "packet_loss_avg", "crash_exit_ratio",
+    "unique_games_played", "top_game_concentration", "genre_entropy", "new_game_trial_rate",
+    "daily_playtime_std", "daily_playtime_cv", "session_duration_std",
+    *STATIC_COLS,
+]
+
 
 def _compute_slope(group: pd.DataFrame) -> float:
     """Linear slope of total_playtime_min across the obs weeks."""
@@ -55,11 +77,23 @@ def _compute_slope(group: pd.DataFrame) -> float:
 
 
 def _require_full_weeks(weekly_features: pd.DataFrame, obs_weeks: int) -> None:
+    """Every user has each week from 1 to `obs_weeks` exactly once.
+
+    The number of rows alone is not enough: with 3 weeks of one user and 5 of the next, the reshape
+    for the LSTM would give the first user a week of the second.
+    """
     n_users = weekly_features["user_id"].nunique()
     if len(weekly_features) != n_users * obs_weeks:
         raise ValueError(
             f"Expected {n_users * obs_weeks} rows ({obs_weeks} weeks x {n_users} users), "
             f"got {len(weekly_features)}"
+        )
+    keys = weekly_features[["user_id", "week_num"]]
+    wrong = keys.duplicated() | ~keys["week_num"].isin(range(1, obs_weeks + 1))
+    if wrong.any():
+        raise ValueError(
+            f"{int(wrong.sum())} rows repeat a week or are outside weeks 1-{obs_weeks}, "
+            f"first: {keys[wrong].iloc[0].to_dict()}"
         )
 
 
@@ -116,9 +150,11 @@ def reshape_lstm(
     obs_weeks: int = DEFAULT_WINDOWS.obs_weeks,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray, list[str]]:
     """Return (X, y, user_ids, feature_names)."""
-    lstm_feature_cols = [
-        c for c in weekly_features.columns if c not in ["user_id", "week_num"]
-    ]
+    lstm_feature_cols = list(LSTM_FEATURE_COLS)
+    # Refuse instead of ignore: an unknown column could be the label or something close to it.
+    difference = set(weekly_features.columns) ^ {"user_id", "week_num", *lstm_feature_cols}
+    if difference:
+        raise ValueError(f"Missing or unknown weekly feature columns: {sorted(difference)}")
 
     lstm_df = weekly_features.copy()
     lstm_df[_LSTM_FILL_ZERO] = lstm_df[_LSTM_FILL_ZERO].fillna(0.0)

@@ -8,6 +8,7 @@ can be repeated and gives the same numbers.
 Run:
   uv run python -m src.evaluation.comparison_report          print, and write results.json
   uv run python -m src.evaluation.comparison_report --log    log the written results to MLflow
+Both read and write the saved comparison. `--output-dir DIR` uses a repeated run in DIR instead.
 """
 
 from __future__ import annotations
@@ -24,8 +25,10 @@ from src.models.comparison import (
     DATA_ACCEPTANCE,
     FROZEN_PATH,
     MODEL_SUFFIX,
+    OUTPUT_DIR_HELP,
     calibrate,
     model_path,
+    output_paths,
     predictions_path,
     scaler_path,
 )
@@ -330,10 +333,14 @@ def log(
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description="Compare the scored models.")
     parser.add_argument("--log", action="store_true", help="log the written results to MLflow")
-    if parser.parse_args(argv).log:
-        print(f"{len(log())} runs logged")
+    parser.add_argument("--output-dir", type=Path, help=OUTPUT_DIR_HELP)
+    args = parser.parse_args(argv)
+    paths = output_paths(args.output_dir)
+    paths["results_path"] = paths["models_dir"] / RESULTS_PATH.name
+    if args.log:
+        print(f"{len(log(**paths))} runs logged")
     else:
-        print_report(report())
+        print_report(report(**paths))
 
 
 if __name__ == "__main__":
