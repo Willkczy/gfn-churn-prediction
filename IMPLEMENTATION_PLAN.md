@@ -362,7 +362,9 @@ Report the outcome either way — a negative result gets written up honestly.
 **CHECKPOINT 4:** present the criterion outcome. User decides whether Phase 4 closes
 (merge + tag `v0.4.0-phase4`) or one more iteration is warranted.
 
-> **STATUS: DONE, CRITERION NOT MET (2026-12-25). CP4 is open**, nothing is merged or tagged.
+> **STATUS: DONE, CRITERION NOT MET (2026-12-25). CP4 decision (owner, 2026-12-26): Phase 4 closes,
+> recorded as "criterion not met".** The results and the verdict stay as they are and the criterion is
+> not re-tested. Nothing is merged or tagged for now.
 >
 > | Part of the criterion (test, threshold frozen on val) | Needed | Result | |
 > |---|---|---|---|
@@ -376,6 +378,15 @@ Report the outcome either way — a negative result gets written up honestly.
 > Re-checked independently on 2026-12-25: the numbers reproduce and the outcome stands. Both ranges cover
 > the draw of test users only; the val-chosen thresholds behind the +16.6pp are fragile (see "Independent
 > check" in `docs/phase4_results.md`).
+>
+> **What the owner approved next (2026-12-26), in this order:**
+> 1. Fix two feature bugs: session time after the prediction cutoff, and the longest inactive streak of
+>    users without sessions in weeks 5–8. Same raw data, new `data_version=v2.1-feature-fix`.
+> 2. A new, fair comparison of the models. It does not reopen the M7 verdict.
+> 3. M9.
+> 4. M11 steps 1–3. Doing M11 before M10 is approved.
+>
+> M10 and all other AWS work are on hold, including code written for deployment.
 
 ---
 
@@ -428,6 +439,8 @@ still local and free; produces the timing numbers for the portfolio writeup.
 
 ## M10 — AWS deployment (Phase 6)
 
+> **ON HOLD (owner, 2026-12-26).** No AWS work and no deployment code until the owner says so.
+
 **CHECKPOINT 5 (before ANY AWS work):** confirm with the user — AWS account/profile,
 region, budget ceiling, and whether SageMaker **batch transform** (cheaper, fits the
 weekly-batch churn use case) or a **real-time endpoint** (better demo) is wanted.
@@ -455,6 +468,9 @@ Nothing in this milestone runs before this checkpoint.
 ---
 
 ## M11 — MLOps (Phase 7)
+
+> **Steps 1–3 approved before M10 (owner, 2026-12-26).** Step 4 depends on M10. Step 5 is not part of the
+> approval.
 
 **Branch:** `feature/phase7-mlops`
 
@@ -489,8 +505,8 @@ Nothing in this milestone runs before this checkpoint.
 | M4 | Done 2026-12-25, **AUC band missed** (test 0.9400, band 0.85–0.93); churn 13.62% in band | CP2 passed; CP3: owner waived the AUC miss, M5–M7 may continue on v2 |
 | M5 | SHAP on v2 | — |
 | M6 | Done 2026-12-25 — LSTM on v2, five fixed seeds; test AUC 0.9522. v2 still has its AUC band missed (waived at CP3) | — |
-| M7 | Done 2026-12-25, **criterion not met** (test precision 0.717, needs 0.75; recall +16.6pp, needs 2pp) | CP4 open: outcome → user |
+| M7 | Done 2026-12-25, **criterion not met** (test precision 0.717, needs 0.75; recall +16.6pp, needs 2pp) | CP4 (2026-12-26): Phase 4 closed as "criterion not met"; no merge, no tag yet |
 | M8 | Paths/CLI/validate.py cleanup | — |
 | M9 | Full-scale 200K run | ask before overwriting data/raw |
-| M10 | AWS deployment | CP5: account/budget/endpoint-type before any AWS call |
-| M11 | MLOps: CI training, Evidently drift, retraining sim | — |
+| M10 | AWS deployment — **on hold** (owner, 2026-12-26) | CP5: account/budget/endpoint-type before any AWS call |
+| M11 | MLOps: CI training, Evidently drift, retraining sim. Steps 1–3 approved before M10 | — |

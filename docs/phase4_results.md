@@ -1,7 +1,8 @@
 # Phase 4 Results
 
 XGBoost v2, an LSTM, and their weighted average, on the hardened synthetic data (v2).
-Written 2026-12-25. **CHECKPOINT 4 is open:** the owner has not yet decided whether Phase 4 closes.
+Written 2026-12-25. CHECKPOINT 4 (2026-12-26): the owner closed Phase 4 as **criterion not met**. Nothing
+below was changed by that decision.
 
 ## Outcome
 

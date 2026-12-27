@@ -180,7 +180,7 @@ uv run pytest -m "not data"       # unit tests only (what CI runs)
 - [x] **Phase 1** — Synthetic data generation (v0.1.0)
 - [x] **Phase 2** — Feature engineering with PySpark
 - [x] **Phase 3** — Dataset construction (labeling, train/val/test split)
-- [ ] **Phase 4** — Model training (XGBoost, LSTM and ensemble done, final review open). The pre-registered success criterion was not met: ensemble test precision 0.717, needed 0.75. The hardened v2 data also missed its difficulty target: test AUC 0.9400, planned 0.85–0.93. The owner accepted the data anyway at CHECKPOINT 3 (2026-12-25); that is a waiver, not a pass. See [docs/phase4_results.md](docs/phase4_results.md)
+- [x] **Phase 4** — Model training (XGBoost, LSTM and ensemble done; closed on 2026-12-26 without meeting the target). The pre-registered success criterion was not met: ensemble test precision 0.717, needed 0.75. The hardened v2 data also missed its difficulty target: test AUC 0.9400, planned 0.85–0.93. The owner accepted the data anyway at CHECKPOINT 3 (2026-12-25); that is a waiver, not a pass. See [docs/phase4_results.md](docs/phase4_results.md)
 - [x] **Phase 5** — Experiment tracking with MLflow
 - [ ] **Phase 6** — AWS deployment (SageMaker, S3, ECR)
 - [ ] **Phase 7** — MLOps (CI/CD, monitoring, drift detection, auto-retraining)

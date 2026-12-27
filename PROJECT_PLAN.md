@@ -77,7 +77,7 @@
   - [x] Phase 3 validation notebook (14 checks across structure / label / feature)
   - [x] Extract notebook to src/dataset/*.py modules (output byte-identical to notebook)
   - [x] Shared `src/paths.py`, CLI flags on the three pipelines, Phase 2 + 3 validation notebooks ported to `src/dataset/validate.py` (M8)
-- [ ] Phase 4: Model training (all three models done, waiting for CHECKPOINT 4; sequencing per IMPLEMENTATION_PLAN.md)
+- [x] Phase 4: Model training — closed by the owner at CHECKPOINT 4 (2026-12-26) as **success criterion not met**; not merged, not tagged (sequencing per IMPLEMENTATION_PLAN.md)
   - [x] Model config, data loaders, shared evaluator (src/models/)
   - [x] XGBoost EDA + training pipeline (notebook, section 1–2)
   - [x] XGBoost v1 baseline trained — test AUC 0.969, PR-AUC 0.709 (models/xgboost_v1_*)
@@ -87,10 +87,12 @@
   - [x] SHAP feature importance on v2 (M5) — `src/evaluation/shap_analysis.py`, notebook section 3; v2's AUC band was missed (waived)
   - [x] LSTM model (M6) — `src/models/lstm_model.py`, `notebooks/phase4_lstm.ipynb`, five fixed seeds; test AUC 0.9522, PR-AUC 0.716 (models/lstm_v1_*), on the v2 data whose AUC band was missed
   - [x] Ensemble (M7) — `src/models/ensemble.py`, `notebooks/phase4_ensemble.ipynb`, `docs/phase4_results.md`. Success criterion **not met**: test precision 0.717 (needs 0.75), recall gain +16.6pp (needs 2pp); built on v2, whose AUC band was missed (waived)
-  - [ ] CHECKPOINT 4 — owner decides whether Phase 4 closes (merge + tag `v0.4.0-phase4`) or gets one more iteration
+  - [x] CHECKPOINT 4 (2026-12-26) — Phase 4 closes, recorded as criterion not met. Results and verdict unchanged, no re-test. Merge and tag `v0.4.0-phase4` are held back
+- [ ] Follow-up approved at CHECKPOINT 4: fix two feature bugs (`data_version=v2.1-feature-fix`), then compare the models again on equal terms
 - [x] Phase 5: Experiment tracking (MLflow — pulled forward to before LSTM work, M3)
-- [ ] Phase 6: AWS deployment
-- [ ] Phase 7: MLOps
+- [ ] M9: full-scale data run (200K users)
+- [ ] Phase 6: AWS deployment — on hold by the owner (2026-12-26)
+- [ ] Phase 7: MLOps — M11 steps 1–3 approved before Phase 6
 
 **Generated data summary (small scale)**:
 | Table | Rows | File Size |
@@ -102,7 +104,7 @@
 | payments | 239,048 | 2.3 MB |
 
 **Current branch**: `feature/phase4-ensemble` (stacked on `feature/phase4-lstm`)
-**Next Step**: CHECKPOINT 4. The M7 criterion was not met (see the M7 row in the decision log and `docs/phase4_results.md`), on v2 data whose test AUC also missed its band (0.9400, band 0.85–0.93). Nothing is merged or tagged until the owner decides.
+**Next Step**: the four items the owner approved at CHECKPOINT 4, in order: the two feature-bug fixes, a new fair model comparison, M9, M11 steps 1–3. M10 is on hold. Phase 4 is closed with its M7 criterion **not met** (see the M7 row in the decision log and `docs/phase4_results.md`), on v2 data whose test AUC also missed its band (0.9400, band 0.85–0.93; waived, not passed). Nothing is merged or tagged.
 
 ---
 
@@ -147,7 +149,8 @@
 | 2026-12-25 | M6 complete — LSTM trained with the planned hyperparameters, no search, on v2 (AUC band missed, waived). Five seeds (42, 0, 1, 2, 3) instead of three, by the owner's decision, committed before training; seed 42 is the saved `lstm_v1`. Test: ROC-AUC 0.9522 (XGBoost v2 0.9400), PR-AUC 0.716 (0.645), recall at the val threshold for precision ≥ 0.75: 0.768 (0.603) | Test precision at those thresholds is 0.720 and 0.711, so neither model holds 0.75: about_to_churn users churn 76.4% of the time in val but 73.5% in test, and neither model's score tells churners apart within that group. Most of the LSTM's gain comes from seeing each week: XGBoost on the same weekly values matches its val recall (0.766 and 0.765, five-seed means). |
 | 2026-12-25 | M7 complete — ensemble `0.1 * XGBoost v2 + 0.9 * LSTM v1`, weight and threshold frozen on val. **Pre-registered criterion not met:** test precision 0.717 (needs 0.75; bootstrap 95% range 0.691–0.744), recall 0.769 against 0.603 for XGBoost v2 (+16.6pp, range 14.3–19.1, needs 2pp). Both parts are required on test; that reading was committed before the ensemble was scored. Built on v2, whose AUC band was missed (waived). CHECKPOINT 4 is the owner's | The precision is limited by the churn rate within about_to_churn (73.5% in test). The recall gain is the LSTM's: the ensemble adds +0.1pp to it (range −0.2 to +0.4). A 2pp margin is smaller than seed luck: on val, 4 of 4 other XGBoost seeds beat v2 by at least 2pp. Five-seed val means: XGBoost 0.675, LSTM 0.765, ensemble 0.782. |
 | 2026-12-25 | M5–M7 re-checked by a second session, no code changed. All tables reproduce from the saved prediction files with separate code; the five LSTMs retrain bit for bit; weights, thresholds and the LSTM scaler use train/val only; the seeds were committed before the first LSTM run. The M7 outcome stands (no weight and no LSTM seed holds 0.75 on test). Qualifiers added to `docs/phase4_results.md`, "Independent check" | The recall measure sits on an edge: resampling val users moves XGBoost v2's val recall between 0.00 and 0.77 (std 0.17, seeds 0.04), so +16.6pp is the gap between two frozen thresholds, not a stable estimate. About half of the precision miss is the draw of the test split (group churn 73.5%, all users 75.0%). A weak signal exists inside about_to_churn (low-activity members churn 87% against 73%) that no saved model uses. v2's AUC band is still missed (waived). |
+| 2026-12-26 | CHECKPOINT 4 — the owner closes Phase 4 and records it as **criterion not met**. Results and verdict stay as they are, no re-test, no merge and no tag for now. Approved next, in order: fix two feature bugs (session time after the prediction cutoff; longest inactive streak of users without sessions in weeks 5–8) as `data_version=v2.1-feature-fix` on the same raw data, a new fair model comparison, M9, M11 steps 1–3. M10 and all AWS work are on hold | Owner's decision. The M7 re-check had recommended closing: another round against the same criterion would mostly measure which users were drawn (see "Independent check" in `docs/phase4_results.md`). M11 steps 1–3 need no deployed model, so they can come before M10. |
 
 ---
 
-*Last updated: 2026-12-25*
+*Last updated: 2026-12-26*

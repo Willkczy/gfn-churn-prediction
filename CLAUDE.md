@@ -5,7 +5,7 @@ GFN Churn Prediction — end-to-end ML pipeline predicting user churn on a cloud
 
 ## Current Status
 - **Phases 1–3** complete and merged to `develop`: data generation (v0.1.0-phase1), PySpark feature engineering (PR #1), dataset construction (PR #2)
-- **Phase 4** (model training): models done, waiting for the owner at CHECKPOINT 4 — data hardened to v2 and XGBoost v2 trained (test AUC 0.940; v1 was 0.969), SHAP done, LSTM trained (saved seed: test AUC 0.952, PR-AUC 0.716 against 0.645; five-seed range 0.648–0.716), ensemble built
+- **Phase 4** (model training): closed by the owner at CHECKPOINT 4 (2026-12-26) as **criterion not met**, not merged or tagged — data hardened to v2 and XGBoost v2 trained (test AUC 0.940; v1 was 0.969), SHAP done, LSTM trained (saved seed: test AUC 0.952, PR-AUC 0.716 against 0.645; five-seed range 0.648–0.716), ensemble built
 - The pre-registered M7 criterion was **not met**: ensemble test precision 0.717, needs 0.75 (recall +16.6pp over XGBoost v2, needs 2pp). Never report it as passed — see `docs/phase4_results.md`
 - The +16.6pp is the gap between two val-frozen thresholds and moves a lot with the val sample; do not quote it as a stable gain — see "Independent check" in `docs/phase4_results.md`
 - Execution follows `IMPLEMENTATION_PLAN.md` (milestones M1–M11 with user checkpoints); background in `DEVELOPMENT_PLAN.md`
