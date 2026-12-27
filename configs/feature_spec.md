@@ -2,6 +2,12 @@
 
 > Features computed at **weekly granularity** over the 4-week observation window (week 5–8).
 > Baseline period: week 1–4. Prediction window: week 9–10 (zero sessions → churn = 1).
+>
+> **Prediction cutoff:** all durations stop at 2024-02-26 00:00. A session still running then counts in
+> week 8 with its minutes up to the cutoff only (`temporal_conventions.md` §2). This concerns
+> `avg_session_duration_min`, `total_playtime_min`, `session_regularity`, `total_playtime_min_norm`,
+> `playtime_wow_change`, `playtime_vs_baseline`, `rolling_avg_playtime_slope`, `top_game_concentration`,
+> `daily_playtime_std`, `daily_playtime_cv` and `session_duration_std`.
 
 ## 1. Session Patterns
 - [x] `weekly_session_count` — sessions per week

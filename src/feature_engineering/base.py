@@ -1,9 +1,10 @@
 """Shared base DataFrames used by multiple feature sections.
 
 `obs_sessions` is the obs-window-filtered sessions table with `week_num`
-(window-local 1..4) and `duration_min` derived columns. `user_date_scaffold`
-is the user × calendar-day cross product used by anything that needs to count
-0-session days (longest inactive streak, daily playtime volatility).
+(window-local 1..4) and `duration_min` derived columns, and with `end_time` capped
+at the prediction cutoff. `user_date_scaffold` is the user × calendar-day cross
+product used by anything that needs to count 0-session days (longest inactive
+streak, daily playtime volatility).
 """
 
 from pyspark.sql import DataFrame, SparkSession
@@ -13,10 +14,17 @@ from .config import OBS_END, OBS_START
 
 
 def build_obs_sessions(sessions: DataFrame) -> DataFrame:
+    # A session still running at OBS_END has no end time yet when the prediction is made.
+    # Keep it, but count only the time up to the cutoff (temporal_conventions.md §2).
+    cutoff = F.lit(OBS_END).cast(sessions.schema["end_time"].dataType)
     return (
         sessions.filter(
             (F.col("start_time").cast("date") >= F.lit(OBS_START))
             & (F.col("start_time").cast("date") < F.lit(OBS_END))
+        )
+        .withColumn(
+            "end_time",
+            F.when(F.col("end_time") > cutoff, cutoff).otherwise(F.col("end_time")),
         )
         .withColumn(
             "week_num",
