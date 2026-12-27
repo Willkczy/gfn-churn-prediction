@@ -1,7 +1,8 @@
 """Time windows of the churn task: baseline, observation, prediction.
 
-The single place where the window boundaries are defined. Weeks are 1-indexed calendar weeks
-(configs/temporal_conventions.md). The three windows always follow each other without a gap:
+The feature and the dataset pipeline take their window boundaries from here. Weeks are 1-indexed
+calendar weeks (configs/temporal_conventions.md). The three windows always follow each other
+without a gap:
 
     baseline | observation | prediction        default: weeks 1-4 | 5-8 | 9-10
 

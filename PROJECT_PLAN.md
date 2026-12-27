@@ -95,6 +95,10 @@
 - [x] M9: full-scale data run (200K users) — `docs/full_scale_run.md`. Spark needs no tuning, all 27 checks pass, churn 13.75%; four times the training users raise XGBoost's PR-AUC by 0.024
 - [ ] Phase 6: AWS deployment — on hold by the owner (2026-12-26)
 - [ ] Phase 7: MLOps — M11 steps 1–3 approved before Phase 6
+  - [x] Training smoke test on 2,000 users (`--scale tiny`), started by hand; run locally, not yet on GitHub
+  - [x] Feature drift with Evidently — `src/monitoring/`, `docs/phase7_drift.md`
+  - [x] Windows as parameters (`src/windows.py`) and retraining simulation — `docs/phase7_retraining.md`
+  - [ ] CloudWatch (needs Phase 6), final README overhaul
 
 **Generated data summary (small scale)**:
 | Table | Rows | File Size |
@@ -105,8 +109,8 @@
 | subscription_events | 38,538 | 0.5 MB |
 | payments | 239,048 | 2.3 MB |
 
-**Current branch**: `docs/full-scale-run` (stacked on `feature/model-comparison`)
-**Next Step**: the four items the owner approved at CHECKPOINT 4, in order: the two feature-bug fixes (done), a new fair model comparison (done), M9 (done), M11 steps 1–3. M10 is on hold. Phase 4 is closed with its M7 criterion **not met** (see the M7 row in the decision log and `docs/phase4_results.md`), on v2 data whose test AUC also missed its band (0.9400, band 0.85–0.93; waived, not passed). Nothing is merged or tagged.
+**Current branch**: `feature/phase7-mlops` (stacked on `docs/full-scale-run`)
+**Next Step**: the owner's decisions. The four items approved at CHECKPOINT 4 are done: the two feature-bug fixes, a new fair model comparison, M9, M11 steps 1–3. M10 is on hold. Phase 4 is closed with its M7 criterion **not met** (see the M7 row in the decision log and `docs/phase4_results.md`), on v2 data whose test AUC also missed its band (0.9400, band 0.85–0.93; waived, not passed). Nothing is merged or tagged.
 
 ---
 
@@ -155,6 +159,7 @@
 | 2026-12-26 | Two feature bugs fixed, `data_version=v2.1-feature-fix` on the unchanged v2 raw data. (1) Session time stops at the prediction cutoff: 19,267 sessions of 13,855 users ran past 2024-02-26 00:00. (2) The 307 users without sessions in weeks 5–8 count as inactive: `longest_inactive_days` 28 instead of 0, `vs_baseline` 0 instead of null. Labels and splits are identical. New validation check, 27 in total. `data/processed/` now holds v2.1; the saved Phase 4 models belong to v2 | Val only, five seeds: XGBoost PR-AUC 0.7077 → 0.7093, difference within noise (95% range −0.0035 to +0.0066). Test was not scored. v2's AUC band is still missed (waived), and v2.1 inherits that. Sessions keep their full length across other week boundaries, because that is not future information. Exit type, disconnects and frame drops of a session still running at the cutoff cannot be split and still include what happened after it. |
 | 2026-12-26 | New model comparison on two fresh test populations (generator seeds 1001 and 1002, 50,000 users each), rules committed before training. Five models, five seeds each, trained on v2.1. PR-AUC 1001 / 1002: logistic regression 0.694 / 0.695, XGBoost 0.685 / 0.669, XGBoost on weekly values 0.731 / 0.719, LSTM 0.742 / 0.733, ensemble 0.742 / 0.732. **The rule recommends the LSTM on both.** v2.1 still carries v2's missed AUC band (waived, not passed) | To decide which model to deploy later, not to re-test Phase 4. The current XGBoost is the weakest, so M10 should not deploy it as planned; the M10 text is unchanged and waits for the owner. No model tells who inside `about_to_churn` really leaves. Details: `docs/model_comparison.md` |
 | 2026-12-27 | M9 done — 200K users (14.3M sessions, not the 30M+ estimated in 2025), seed 42, in separate folders. The session generator now builds its table in chunks, because it needed about 20 GB; the output is unchanged. Spark runs with the default 4 GB driver: 244 s against 122 s for 50K users. 27 of 27 checks pass, churn 13.75%. XGBoost on all users against four separate quarters, rules committed before the data existed: PR-AUC 0.733 against 0.709, 95% range of the difference +0.014 to +0.035 | Validates the pipeline at scale while everything is local and free. Logged as `data_version=v2.1-full`. Same generator as v2, so the missed AUC band (waived, not passed) applies here too; test ROC-AUC is 0.956. The Phase 4 criterion stays not met. |
+| 2026-12-27 | M11 steps 1–3 done. (1) `--scale tiny` and a smoke-test workflow, by hand only. (2) Evidently drift report: weeks 11–12 against weeks 7–8, because the plan's weeks 5–8 are twice as long. 31 of 50 columns differ, all explained by users who left, the event weeks and the calendar; no false alarm in 10 unchanged comparisons, latency +10% found, +5% not. (3) Windows are parameters in `src/windows.py`; the defaults reproduce every feature, label and split. Retraining simulation, rules committed first: the model trained on weeks 7–10 has test PR-AUC 0.856 against 0.615 for the old one, and 0.206 against 0.128 among users still playing, so the rule says replace. **It should not be used:** at its threshold it finds 0 of the 331 churners still playing | 72% of the churners in the new window had already stopped (7% in the old one), because the generator lets all full churners stop in week 9. The new model learned to recognize those. The rule had no check of who gets flagged; it was not changed after the result. v2's AUC band is still missed (waived), and the Phase 4 criterion stays not met. |
 
 ---
 
