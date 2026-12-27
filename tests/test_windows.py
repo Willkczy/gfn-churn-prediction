@@ -7,6 +7,7 @@ features need Spark and are compared in tests/test_feature_windows.py.
 """
 
 import datetime
+import json
 from pathlib import Path
 
 import numpy as np
@@ -109,6 +110,26 @@ def test_default_dataset_is_unchanged(processed):
         for user, X, y in zip(npz["user_ids"], npz["X"], npz["y"], strict=True):
             np.testing.assert_array_equal(lstm[user][0], X)
             assert lstm[user][1] == y
+
+
+def test_default_split_is_unchanged(processed):
+    """Another split would put users the saved models were trained on into the test data."""
+    pipeline.run(raw_dir=GOLDEN / "raw", processed_dir=processed)
+    expected = json.loads((GOLDEN / "split.json").read_text())
+    for s, ids in pipeline.load_split_ids(processed).items():
+        assert list(ids) == expected[s]
+        assert set(pd.read_parquet(processed / f"xgboost_{s}.parquet").index) == set(expected[s])
+
+
+@pytest.mark.parametrize("lost_from, days", [("2024-02-26", 14), ("2024-03-10", 1)])
+def test_raw_data_that_ends_too_early_is_rejected(processed, tmp_path_factory, lost_from, days):
+    """The users who only played on the lost days would count as churned."""
+    raw = tmp_path_factory.mktemp("raw")
+    (raw / "users.parquet").write_bytes((GOLDEN / "raw" / "users.parquet").read_bytes())
+    sessions = pd.read_parquet(GOLDEN / "raw" / "session_logs.parquet")
+    sessions[sessions["start_time"] < lost_from].to_parquet(raw / "session_logs.parquet")
+    with pytest.raises(ValueError, match=f"no sessions on {days} days .* first {lost_from}"):
+        pipeline.run(raw_dir=raw, processed_dir=processed)
 
 
 def test_features_of_another_window_are_rejected(processed):

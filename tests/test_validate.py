@@ -80,6 +80,11 @@ def data() -> Datasets:
     labels = users[["user_id"]].assign(churn=(users["persona"] == "about_to_churn").astype(int))
     xgb = aggregate_xgboost(weekly, labels)
     X, y, ids, names = reshape_lstm(weekly, labels)
+    # Everybody except the churners plays on each day of the prediction window, 2024-02-26 to 03-10.
+    sessions = pd.MultiIndex.from_product(
+        [users.loc[labels["churn"] == 0, "user_id"], pd.date_range("2024-02-26 20:00", periods=14)],
+        names=["user_id", "start_time"],
+    ).to_frame(index=False)
     in_split = {s: np.array([u.startswith(s) for u in ids]) for s in SPLITS}
     return Datasets(
         users=users,
@@ -89,6 +94,7 @@ def data() -> Datasets:
             s: {"X": X[m], "y": y[m], "user_ids": ids[m], "feature_names": np.array(names)}
             for s, m in in_split.items()
         },
+        sessions=sessions,
     )
 
 
@@ -122,6 +128,18 @@ def _move_user_to_two_splits(d):
 
 def _flip_lstm_label(d):
     d.lstm["test"]["y"][0] = 1 - d.lstm["test"]["y"][0]
+
+
+def _swap_two_labels_in_both_formats(d):
+    """The churn rate stays the same and the two formats agree with each other."""
+    churn, lstm = d.xgb["test"]["churn"], d.lstm["test"]
+    for user in (churn.idxmax(), churn.idxmin()):
+        d.xgb["test"].loc[user, "churn"] = 1 - churn[user]
+        lstm["y"][lstm["user_ids"] == user] = d.xgb["test"].loc[user, "churn"]
+
+
+def _lose_the_last_day_of_sessions(d):
+    d.sessions.drop(d.sessions.index[d.sessions["start_time"] >= "2024-03-10"], inplace=True)
 
 
 def _put_nan_in_lstm(d):
@@ -188,6 +206,8 @@ BREAKAGES = {
     "splits_same_schema": _drop_xgb_column,
     "labels_stratified": _unbalance_val,
     "labels_match_between_formats": _flip_lstm_label,
+    "raw_sessions_cover_prediction_window": _lose_the_last_day_of_sessions,
+    "labels_match_raw_sessions": _swap_two_labels_in_both_formats,
     "labels_match_persona_design": _churn_hardcore_users,
     "features_have_no_leakage": _add_persona_feature,
     "lstm_has_no_nan": _put_nan_in_lstm,
@@ -203,6 +223,28 @@ def test_every_check_has_a_breakage_case():
 def test_broken_data_is_reported(data, name):
     BREAKAGES[name](data)
     assert name in run_checks(data)
+
+
+def test_only_the_raw_sessions_reveal_two_swapped_labels(data):
+    _swap_two_labels_in_both_formats(data)
+    assert set(run_checks(data)) == {"labels_match_raw_sessions"}
+
+
+def test_an_answer_column_in_every_file_is_reported(data):
+    for s in SPLITS:
+        lstm = data.lstm[s]
+        lstm["X"] = np.concatenate([lstm["X"], np.tile(lstm["y"][:, None, None], (1, 4, 1))], axis=2)
+        lstm["feature_names"] = np.append(lstm["feature_names"], "churn")
+    data.weekly["churn"] = 0
+    assert "churn" in run_checks(data)["splits_same_schema"]
+
+
+def test_the_window_option_moves_the_labels(folders, capsys):
+    """The fixture has no sessions in weeks 11-12, so everybody would count as churned there."""
+    assert main([*folders, "--obs-start-week", "7"]) == 1
+    out = capsys.readouterr().out
+    assert "FAIL  raw_sessions_cover_prediction_window: no sessions on 14 days" in out
+    assert "FAIL  labels_match_raw_sessions" in out
 
 
 @pytest.mark.parametrize(
@@ -234,6 +276,7 @@ def folders(data, tmp_path):
     raw.mkdir()
     processed.mkdir()
     data.users.to_parquet(raw / "users.parquet")
+    data.sessions.to_parquet(raw / "session_logs.parquet")
     data.weekly.to_parquet(processed / "weekly_features.parquet")
     for s in SPLITS:
         data.xgb[s].to_parquet(processed / f"xgboost_{s}.parquet")

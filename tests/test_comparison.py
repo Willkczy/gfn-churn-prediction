@@ -12,6 +12,7 @@ from src.evaluation import comparison_report
 from src.models import comparison
 from src.models.comparison import WEEKLY_COLS, calibrate, fit_calibration, weekly_table
 from src.models.comparison_config import CANDIDATES, MODELS
+from src.windows import DEFAULT_WINDOWS
 
 SEEDS = (42, 0)
 NEW = 1001
@@ -32,8 +33,12 @@ def _weekly_features(user_ids, risk, rng):
     return rows
 
 
-def _make_population(folder, seed, n=600):
-    """Raw and processed files, built by the real dataset pipeline."""
+def _make_population(folder, seed, n=600, windows=DEFAULT_WINDOWS, split_from=None):
+    """Raw and processed files, built by the real dataset pipeline.
+
+    With `split_from`, `windows` start two weeks later than in that dataset: the users keep their
+    split, and the first two weeks have the sessions of its last two.
+    """
     rng = np.random.default_rng(seed)
     user_ids = np.array([f"U{i:06d}" for i in range(n)])
     churns = rng.random(n) < 0.3
@@ -43,14 +48,21 @@ def _make_population(folder, seed, n=600):
     persona = np.where(churns | (rng.random(n) < 0.1), "about_to_churn", "regular")
     pd.DataFrame({"user_id": user_ids, "persona": persona}).to_parquet(raw / "users.parquet")
     early = pd.DataFrame({"user_id": user_ids, "start_time": pd.Timestamp("2024-01-10")})
-    late = pd.DataFrame({"user_id": user_ids[~churns], "start_time": pd.Timestamp("2024-02-28")})
+    # Spread over the prediction window, which must have sessions on every day.
+    days = pd.date_range(windows.obs_end, windows.pred_end, inclusive="left")
+    stay = user_ids[~churns]
+    late = pd.DataFrame({"user_id": stay, "start_time": np.resize(days, len(stay))})
     weekly = _weekly_features(user_ids, churns.astype(float), rng)
+    if split_from is not None:
+        before = pd.read_parquet(split_from / "weekly_features.parquet")
+        counts = before.loc[before["week_num"] > 2, "weekly_session_count"].to_numpy()
+        weekly.loc[weekly["week_num"] <= 2, "weekly_session_count"] = counts
     weekly.to_parquet(processed / "weekly_features.parquet")
     # The pipeline compares the number of sessions in the features and in the raw data.
     n_obs = int(weekly["weekly_session_count"].sum())
-    obs = pd.DataFrame({"user_id": user_ids[0], "start_time": [pd.Timestamp("2024-02-10")] * n_obs})
+    obs = pd.DataFrame({"user_id": user_ids[0], "start_time": [pd.Timestamp(windows.obs_start)] * n_obs})
     pd.concat([early, obs, late]).to_parquet(raw / "session_logs.parquet")
-    dataset_pipeline.run(raw, processed)
+    dataset_pipeline.run(raw, processed, windows, split_from)
     return raw, processed
 
 

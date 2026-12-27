@@ -5,8 +5,10 @@ import pytest
 from src.dataset.aggregation import (
     EXTRA_LAST_COLS,
     LAST_COLS,
+    LSTM_FEATURE_COLS,
     MEAN_COLS,
     STATIC_COLS,
+    XGB_FEATURE_COLS,
     aggregate_xgboost,
     reshape_lstm,
 )
@@ -136,3 +138,46 @@ def test_reshape_lstm_raises_on_incomplete_user_weeks(labels):
 
     with pytest.raises(ValueError):
         reshape_lstm(wf, labels)
+
+
+@pytest.mark.parametrize("build", [aggregate_xgboost, reshape_lstm])
+def test_a_week_of_another_user_is_not_borrowed(weekly_features, labels, build):
+    """3 weeks of u1 and 5 of u2: the total is right, and u1 used to get a week of u2."""
+    wf = weekly_features
+    wf.loc[(wf["user_id"] == "u1") & (wf["week_num"] == 4), "user_id"] = "u2"
+
+    with pytest.raises(ValueError, match="repeat a week"):
+        build(wf, labels)
+
+
+def test_weeks_outside_the_window_are_refused(weekly_features, labels):
+    weekly_features["week_num"] += 1
+
+    with pytest.raises(ValueError, match="outside weeks 1-4"):
+        reshape_lstm(weekly_features, labels)
+
+
+@pytest.mark.parametrize("column", ["churn", "decay_floor", "persona"])
+def test_an_unknown_column_never_becomes_a_feature(weekly_features, labels, column):
+    with pytest.raises(ValueError, match=column):
+        reshape_lstm(weekly_features.assign(**{column: 1}), labels)
+    assert column not in aggregate_xgboost(
+        weekly_features.assign(**{column: 1}), labels
+    ).drop(columns="churn")
+
+
+def test_a_missing_feature_is_refused(weekly_features, labels):
+    with pytest.raises(ValueError, match="avg_fps"):
+        reshape_lstm(weekly_features.drop(columns="avg_fps"), labels)
+
+
+def test_features_come_in_the_listed_order(weekly_features, labels):
+    """The saved scalers and models know a feature only by its position."""
+    shuffled = weekly_features[weekly_features.columns[::-1]]
+
+    X, _, _, names = reshape_lstm(shuffled, labels)
+
+    assert names == LSTM_FEATURE_COLS
+    u2_week4 = X[1, 3, names.index("total_playtime_min")]
+    assert u2_week4 == _TOTAL_PLAYTIME["u2"][3]
+    assert list(aggregate_xgboost(shuffled, labels)) == [*XGB_FEATURE_COLS, "churn"]

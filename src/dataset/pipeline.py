@@ -29,7 +29,7 @@ from src.paths import PROCESSED_DIR, RAW_DIR
 from src.windows import DEFAULT_WINDOWS, Windows, add_window_arguments, windows_from
 
 from .aggregation import aggregate_xgboost, reshape_lstm
-from .labels import compute_churn_labels
+from .labels import compute_churn_labels, prediction_days_without_sessions
 from .split import stratified_split
 
 
@@ -44,6 +44,15 @@ def _require_same_window(
         raise ValueError(
             f"weekly_features has {counted:,} sessions, the raw data has {in_window:,} in the "
             f"observation window. Was it built with other windows than this? ({windows})"
+        )
+
+
+def _require_complete_prediction_window(sessions: pd.DataFrame, windows: Windows) -> None:
+    missing = prediction_days_without_sessions(sessions, windows)
+    if missing:
+        raise ValueError(
+            f"The raw data has no sessions on {len(missing)} days of the prediction window, "
+            f"first {missing[0]}. Is it complete? ({windows})"
         )
 
 
@@ -70,6 +79,7 @@ def run(
     )
 
     _require_same_window(weekly_features, sessions, windows)
+    _require_complete_prediction_window(sessions, windows)
     labels = compute_churn_labels(users, sessions, windows)
     print(
         f"Churn rate: {labels['churn'].mean():.1%} "

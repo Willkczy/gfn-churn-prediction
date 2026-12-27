@@ -6,12 +6,16 @@ after every data regeneration. Every check runs even if an earlier one fails.
 
 Reads:
   - <raw-dir>/users.parquet
+  - <raw-dir>/session_logs.parquet
   - <processed-dir>/weekly_features.parquet
   - <processed-dir>/xgboost_{train,val,test}.parquet
   - <processed-dir>/lstm_{train,val,test}.npz
 
 Run (exit code 0 = all passed, 1 = at least one failed, 2 = files missing):
   uv run python -m src.dataset.validate [--raw-dir DIR] [--processed-dir DIR]
+      [--obs-start-week N]
+
+`--obs-start-week` must be the one the dataset was built with.
 """
 
 import argparse
@@ -24,6 +28,10 @@ import numpy as np
 import pandas as pd
 
 from src.paths import PROCESSED_DIR, RAW_DIR
+from src.windows import DEFAULT_WINDOWS, Windows
+
+from .aggregation import LSTM_FEATURE_COLS, XGB_FEATURE_COLS
+from .labels import prediction_days_without_sessions
 
 SPLITS = ("train", "val", "test")
 OBS_WEEKS = [1, 2, 3, 4]  # window-local week_num, see configs/temporal_conventions.md §2
@@ -35,10 +43,14 @@ class Datasets:
     weekly: pd.DataFrame
     xgb: dict[str, pd.DataFrame]
     lstm: dict[str, dict[str, np.ndarray]]
+    sessions: pd.DataFrame  # user_id, start_time: the raw data the labels come from
+    windows: Windows = DEFAULT_WINDOWS
 
 
 def load_datasets(
-    raw_dir: str | Path = RAW_DIR, processed_dir: str | Path = PROCESSED_DIR
+    raw_dir: str | Path = RAW_DIR,
+    processed_dir: str | Path = PROCESSED_DIR,
+    windows: Windows = DEFAULT_WINDOWS,
 ) -> Datasets:
     raw_dir, processed_dir = Path(raw_dir), Path(processed_dir)
     lstm = {}
@@ -50,6 +62,10 @@ def load_datasets(
         weekly=pd.read_parquet(processed_dir / "weekly_features.parquet"),
         xgb={s: pd.read_parquet(processed_dir / f"xgboost_{s}.parquet") for s in SPLITS},
         lstm=lstm,
+        sessions=pd.read_parquet(
+            raw_dir / "session_logs.parquet", columns=["user_id", "start_time"]
+        ),
+        windows=windows,
     )
 
 
@@ -374,12 +390,16 @@ def splits_same_users_in_both_formats(d: Datasets) -> str:
 
 @check
 def splits_same_schema(d: Datasets) -> str:
-    xgb_cols = list(d.xgb["train"].columns)
-    names = list(d.lstm["train"]["feature_names"])
-    lstm_shape = (len(OBS_WEEKS), len(d.weekly.columns) - 2)  # minus user_id, week_num
+    """The columns are the ones listed in aggregation.py, so nothing else can slip in as a feature."""
+    xgb_cols = [*XGB_FEATURE_COLS, "churn"]
+    lstm_shape = (len(OBS_WEEKS), len(LSTM_FEATURE_COLS))
     for s in SPLITS:
-        _require(list(d.xgb[s].columns) == xgb_cols, f"{s}: XGBoost columns differ from train")
-        _require(list(d.lstm[s]["feature_names"]) == names, f"{s}: LSTM names differ from train")
+        for fmt, found, expected in (
+            ("XGBoost", list(d.xgb[s].columns), xgb_cols),
+            ("LSTM", [str(c) for c in d.lstm[s]["feature_names"]], LSTM_FEATURE_COLS),
+        ):
+            difference = sorted(set(found) ^ set(expected)) or "their order"
+            _require(found == expected, f"{s}: {fmt} columns differ in {difference}")
         shape = d.lstm[s]["X"].shape[1:]
         _require(shape == lstm_shape, f"{s}: LSTM shape {shape}, expected {lstm_shape}")
     return f"XGBoost {len(xgb_cols)} columns, LSTM {lstm_shape[0]} weeks x {lstm_shape[1]} features"
@@ -408,6 +428,28 @@ def labels_match_between_formats(d: Datasets) -> str:
         n = int((xgb_y != d.lstm[s]["y"]).sum())
         _require(n == 0, f"{s}: {n:,} labels differ")
     return "LSTM y equals the XGBoost churn column"
+
+
+@check
+def raw_sessions_cover_prediction_window(d: Datasets) -> str:
+    missing = prediction_days_without_sessions(d.sessions, d.windows)
+    _require(not missing, f"no sessions on {len(missing)} days: {', '.join(map(str, missing))}")
+    return f"sessions on every day from {d.windows.obs_end} to before {d.windows.pred_end}"
+
+
+@check
+def labels_match_raw_sessions(d: Datasets) -> str:
+    """Counted again from the raw sessions, not with the code that made the labels."""
+    start = d.sessions["start_time"]
+    in_window = (start >= pd.Timestamp(d.windows.obs_end)) & (
+        start < pd.Timestamp(d.windows.pred_end)
+    )
+    played = d.sessions.loc[in_window, "user_id"].unique()
+    for s in SPLITS:
+        churn = d.xgb[s]["churn"]
+        wrong = churn.index[churn.to_numpy() != ~churn.index.isin(played)]
+        _require(len(wrong) == 0, f"{s}: {len(wrong):,} wrong labels, first {list(wrong[:3])}")
+    return f"churn = no session in the prediction window, for all {len(d.users):,} users"
 
 
 @check
@@ -478,9 +520,17 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--processed-dir", type=Path, default=PROCESSED_DIR, help="default: %(default)s"
     )
+    parser.add_argument(
+        "--obs-start-week",
+        type=int,
+        default=DEFAULT_WINDOWS.obs_start_week,
+        help="first week of the 4-week observation window (default: %(default)s)",
+    )
     args = parser.parse_args(argv)
     try:
-        datasets = load_datasets(args.raw_dir, args.processed_dir)
+        datasets = load_datasets(
+            args.raw_dir, args.processed_dir, Windows(obs_start_week=args.obs_start_week)
+        )
     except FileNotFoundError as exc:
         print(f"Cannot validate, file missing: {exc}", file=sys.stderr)
         return 2
