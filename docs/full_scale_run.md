@@ -8,7 +8,8 @@ Run on 2026-12-27. `data/raw` and `data/processed` were not touched: everything 
   session generator did not fit in memory and had to be changed.
 - **The data keeps its shape.** Churn is 13.75% (band 13–18%; 13.62% with 50K users) and all 27 validation checks pass.
 - **Four times the users make XGBoost better:** test PR-AUC 0.733 against 0.709, a difference of +0.024 with a 95%
-  range of +0.014 to +0.035.
+  range of +0.014 to +0.035. Train and val both grew. The training users alone give +0.016 (+0.008 to +0.024), and part
+  of the gain comes from early stopping being unsteady on small data; see "Independent check".
 - **The data is still easier than planned.** v2 missed its AUC band (test 0.9400, band 0.85–0.93); the owner waived
   that, it did not pass. This data comes from the same generator, and the 200K models have test ROC-AUC 0.956.
 
@@ -45,11 +46,11 @@ was at most 0.7 of the 4 CPUs.
 One run each. All three give the same features. No task failed and nothing ran out of memory.
 
 - **Memory is not the limit.** Four times the driver memory saves 7% of the time.
-- **Fixed work explains why 4× the users take only 2× the time.** Both runs have about 65 stages and 800 tasks. With
+- **Fixed work is probably why 4× the users take only 2× the time** (two sizes only, not tested further). Both runs have about 65 stages and 800 tasks. With
   50K users the tasks are short and about 2.9 run at once on average; with 200K it is 3.5 of 4.
 - **Partitions:** Spark plans 200 shuffle partitions and merges them at run time (adaptive query execution), so most
-  stages have 1–5 tasks. The heaviest stage has 5 tasks of about 41 s each on 4 CPUs, so one of them runs alone.
-  Their times are almost equal: no user group is much larger than the others.
+  stages have 1–5 tasks. The heaviest stage has 4 tasks of about 41 s, which run at the same time on the 4 CPUs, and one of 2 s.
+  The times of the large ones are almost equal: no user group is much larger than the others.
 - **200 small output files.** The last stages keep 200 partitions, so `weekly_features.parquet` is a folder of 200
   files of about 0.5 MB. That is harmless here, but it is the first thing to change for a larger run.
 - **The pipeline never uses the Spark cluster.** `src/feature_engineering/pipeline.py` sets `local[*]`, so it runs
@@ -58,8 +59,9 @@ One run each. All three give the same features. No task failed and nothing ran o
 
 ## The source change
 
-`generate_session_logs` kept every session as a Python dict until the end, about 1.4 KB each (measured with 2,500
-and 5,000 users). For 14.3M sessions that is about 20 GB. It now converts them to a table every 5,000 users.
+`generate_session_logs` kept every session as a Python dict until the end, about 1.4 KB per session. That is
+how fast the peak memory of the whole process grew between 2,500 and 5,000 users, so it includes building the table.
+Scaled up to 14.3M sessions it is about 20 GB: an estimate, never run. It now converts them to a table every 5,000 users.
 
 The output is the same. All five tables for 50K users, generated again with the new code, are byte for byte the files
 in `data/raw`, and tests check that the chunk size makes no difference. The whole 200K generation peaked at 5.4 GB.
@@ -113,7 +115,8 @@ tested. v2 missed its AUC band (test 0.9400, band 0.85–0.93); the owner waived
 
 ### Result
 
-**Verdict: more data helps.** The whole range is also above 0.01.
+**Verdict: more data helps.** The whole range is also above 0.01, but it leaves out one thing: there is only one set of
+140,000 training users. Two more cautious calculations put the lower end at about +0.011.
 
 | 30,002 test users | `full` | `quarter` | `quarter_full_val` |
 |---|---|---|---|
@@ -143,9 +146,33 @@ tested. v2 missed its AUC band (test 0.9400, band 0.85–0.93); the owner waived
 - Not that XGBoost now matches the LSTM. The LSTM was not trained on this data, and these scores cannot be compared
   with other pages, because the test users differ.
 - Not that the Phase 4 criterion is met. It stays **not met**.
+- Not that four times the *training* users give +0.024. That is the gain from more train and more val users together.
 - Not why more users help. More trees and better trees were not separated.
 
 Recomputed from the saved scores with scikit-learn and a separate resampling: same means, range +0.014 to +0.035.
+
+## Independent check (2026-12-27)
+
+A second session tried to refute this page. The verdict stands: all 45 models retrain to the same files bit for bit, the
+rules were committed before the data existed, and `data/raw` and `data/processed` are untouched. Corrections to the wording
+are in the text above.
+
+**How much of the gain is early stopping?** Checked afterwards, on val only: the same groups and seeds without early
+stopping, every model read at the same number of trees. This is not part of the verdict.
+
+| Trees | `full` − `quarter` on val | 95% range |
+|---|---|---|
+| 100 | +0.008 | +0.002 to +0.013 |
+| 150 | +0.008 | +0.002 to +0.014 |
+| 200 | +0.010 | +0.004 to +0.016 |
+
+- More training users still help, but by about as much as the 0.01 margin, not clearly more.
+- 100 trees score about 0.02 higher than 25, so a model that stops after 9–26 trees loses about that much. The
+  usual 50K-user models often stop there.
+- Val and test are different users, so these numbers cannot be subtracted from the +0.024.
+
+**Timings hold for a quiet machine.** Repeats next to other jobs took 45–60% longer, with the same CPU time for Spark (908 s
+against 910 s). The quiet times were checked against the saved logs but not measured again.
 
 ## Reproduce
 

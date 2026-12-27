@@ -1,0 +1,113 @@
+"""The retraining comparison: same users for both models, scored once, decided by the fixed rule."""
+
+import json
+
+import numpy as np
+import pandas as pd
+import pytest
+
+from src.dataset import pipeline as dataset_pipeline
+from src.models import comparison, retraining
+from src.models.retraining import compare, replace_old_model, run
+from tests.test_comparison import _make_population
+
+
+@pytest.fixture(scope="module")
+def world(tmp_path_factory):
+    """600 users in two windows, and the old models trained on the first one."""
+    root = tmp_path_factory.mktemp("retraining")
+    _, standard = _make_population(root / "standard", seed=1)
+    raw, shifted = _make_population(root / "shifted", seed=2)
+    dataset_pipeline.run(raw, shifted, split_from=standard)
+    paths = {"models_dir": root / "models", "frozen_path": root / "frozen.json"}
+    comparison.train(standard, seeds=retraining.COMPARISON_SEEDS, **paths)
+    result = run(shifted, standard, n_resamples=50, **paths)
+    return {"standard": standard, "raw": raw, "shifted": shifted, "paths": paths, "result": result}
+
+
+def test_both_models_score_the_test_users_of_the_standard_split(world):
+    saved = pd.read_parquet(world["paths"]["models_dir"] / f"{retraining.NAME}_predictions.parquet")
+    expected = dataset_pipeline.load_split_ids(world["standard"])["test"]
+    assert set(saved["user_id"]) == set(expected)
+    for age in ("old", "new"):
+        columns = [f"{age}_seed{s}" for s in retraining.COMPARISON_SEEDS]
+        assert saved[columns].notna().all(axis=None)
+    assert set(world["result"]["groups"]) == set(retraining.GROUPS)
+
+
+def test_results_can_be_read_back(world):
+    path = world["paths"]["models_dir"] / f"{retraining.NAME}_results.json"
+    assert json.loads(path.read_text()) == json.loads(json.dumps(world["result"]))
+
+
+def test_a_second_run_is_refused(world):
+    with pytest.raises(FileExistsError, match="scored once"):
+        run(world["shifted"], world["standard"], **world["paths"])
+
+
+def test_a_fresh_split_is_refused(world, tmp_path):
+    """With new splits, the old model would meet users it was trained on."""
+    for name in ("weekly_features.parquet",):
+        (tmp_path / name).write_bytes((world["shifted"] / name).read_bytes())
+    dataset_pipeline.run(world["raw"], tmp_path)
+    with pytest.raises(ValueError, match="--split-from"):
+        retraining.require_same_split(tmp_path, world["standard"])
+
+
+def test_an_old_model_that_was_changed_is_refused(world, tmp_path):
+    source = world["paths"]["models_dir"]
+    for seed in retraining.COMPARISON_SEEDS:
+        name = f"{retraining.OLD_PREFIX}_xgb_seed{seed}.json"
+        (tmp_path / name).write_bytes((source / name).read_bytes())
+    retraining.load_old_models(tmp_path, world["paths"]["frozen_path"])
+    with open(tmp_path / f"{retraining.OLD_PREFIX}_xgb_seed0.json", "a") as f:
+        f.write(" ")
+    with pytest.raises(ValueError, match="not the frozen model"):
+        retraining.load_old_models(tmp_path, world["paths"]["frozen_path"])
+
+
+def test_recent_sessions_counts_the_last_two_weeks_only(tmp_path):
+    pd.DataFrame(
+        {
+            "user_id": ["gone"] * 4 + ["plays"] * 4,
+            "week_num": [1, 2, 3, 4] * 2,
+            "weekly_session_count": [9, 9, 0, 0, 0, 0, 1, 2],
+        }
+    ).to_parquet(tmp_path / "weekly_features.parquet")
+    assert retraining.recent_sessions(tmp_path).to_dict() == {"gone": 0, "plays": 3}
+
+
+def _scores(old_noise, new_noise, n=1_500):
+    rng = np.random.default_rng(0)
+    y = (rng.random(n) < 0.15).astype(int)
+    noise = {"old": old_noise, "new": new_noise, "rule": 5.0}
+    return y, {k: y + rng.normal(size=(5 if k != "rule" else 1, n)) * s for k, s in noise.items()}
+
+
+@pytest.mark.parametrize(
+    "old_noise, new_noise, expected",
+    [(2.0, 0.5, "better"), (0.5, 2.0, "worse"), (1.0, 1.0, "no difference shown")],
+)
+def test_verdict(old_noise, new_noise, expected):
+    y, scores = _scores(old_noise, new_noise)
+    assert compare(y, scores, share=0.15, n_resamples=100)["verdict"] == expected
+
+
+def test_a_model_compared_with_itself_differs_only_by_seed():
+    y, scores = _scores(1.0, 1.0)
+    result = compare(y, {**scores, "new": scores["old"]}, share=0.15, n_resamples=100)
+    difference = result["new - old"]["pr_auc"]
+    assert difference["difference"] == 0
+    assert difference["low"] < 0 < difference["high"]
+
+
+@pytest.mark.parametrize(
+    "still_playing, everybody, replace",
+    [
+        ("better", "better", True), ("better", "no difference shown", True),
+        ("better", "worse", False), ("no difference shown", "better", False),
+        ("worse", "better", False),
+    ],
+)
+def test_the_rule_for_replacing_the_old_model(still_playing, everybody, replace):
+    assert replace_old_model({"still_playing": still_playing, "all": everybody}) == replace

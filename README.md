@@ -12,11 +12,11 @@ This project recreates and extends a real-world churn prediction system original
 - **Realistic synthetic data**: 3.5M+ streaming sessions generated with persona-driven behavior, dynamic causal relationships (e.g., poor streaming quality → early session termination), and injected noise/outliers
 - **42 engineered features** (flat per-user format) from session patterns, engagement decay, streaming quality, game diversity, playtime volatility, and payment behavior — plus a 4-week sequential tensor (38 features/week) for the LSTM
 - **SHAP-based explainability** to translate model insights into actionable product retention strategies *(SHAP on the XGBoost baseline is done; it describes synthetic data, so the insights are about the model, not real users)*
-- **Full MLOps on AWS** *(planned — Phases 6–7)*: SageMaker deployment, CI/CD via GitHub Actions, model monitoring with Evidently AI, infrastructure as code with Terraform
+- **MLOps, local part**: CI with GitHub Actions, a training smoke test, feature drift reports with Evidently, and a retraining simulation. *Planned — Phase 6:* SageMaker deployment and infrastructure as code with Terraform
 
 ## Architecture
 
-Target architecture — stages through dataset construction, model training (XGBoost, LSTM, ensemble), and local MLflow tracking are built; AWS deployment and monitoring are planned (Phases 6–7).
+Target architecture — stages through dataset construction, model training (XGBoost, LSTM, ensemble), and local MLflow tracking are built. Drift reports run locally and by hand; AWS deployment and monitoring of a deployed model are planned.
 
 ```
 Synthetic Data ──→ PySpark Feature ──→ Dataset ──→ Model Training ──→ AWS Deployment
@@ -36,10 +36,10 @@ The pipeline generates 5 relational tables simulating a cloud gaming streaming s
 | `users` | User profiles with demographic info | 50K | 4 behavioral personas, Taiwan county regions |
 | `session_logs` | Streaming session records | 3.56M | Causal quality→duration impact, noise injection |
 | `game_catalog` | Game metadata | 200 | Popularity power law distribution |
-| `subscription_events` | Plan changes (upgrade/downgrade/cancel) | 38.7K | Temporally-biased toward churn patterns |
-| `payments` | Transaction records | 238.9K | Persona-driven failure/refund rates |
+| `subscription_events` | Plan changes (upgrade/downgrade/cancel) | 38.5K | Temporally-biased toward churn patterns |
+| `payments` | Transaction records | 239.0K | Persona-driven failure/refund rates |
 
-Data generation supports two scales — `small` (50K users) for fast development iteration and `full` (200K users, 14.3M sessions) for PySpark practice at realistic scale. Timings and results of the full run are in [docs/full_scale_run.md](docs/full_scale_run.md).
+Data generation supports three scales — `tiny` (2K users) for the CI smoke test, `small` (50K users) for fast development iteration and `full` (200K users, 14.3M sessions) for PySpark practice at realistic scale. Timings and results of the full run are in [docs/full_scale_run.md](docs/full_scale_run.md).
 
 ## Tech Stack
 
@@ -56,9 +56,10 @@ Data generation supports two scales — `small` (50K users) for fast development
 | Containerization | Docker | ✅ Spark dev environment |
 | Model Serving | AWS SageMaker | Planned (Phase 6) |
 | Testing | pytest, ruff | ✅ Implemented |
-| CI/CD | GitHub Actions | ✅ Lint + unit tests on push/PR |
+| CI/CD | GitHub Actions | ✅ Lint + unit tests on push/PR; training smoke test, started by hand (not yet run on GitHub) |
 | Infrastructure | Terraform | Planned (Phase 6) |
-| Monitoring | Evidently AI, AWS CloudWatch | Planned (Phase 7) |
+| Monitoring | Evidently AI | ✅ Drift report between two windows, run by hand |
+| Monitoring | AWS CloudWatch | Planned (needs Phase 6) |
 
 ## Project Structure
 
@@ -69,9 +70,11 @@ gfn-churn-prediction/
 │   ├── feature_engineering/   # Phase 2: PySpark feature pipeline (runs in the Spark dev container)
 │   ├── dataset/               # Phase 3: Labeling, splitting, XGBoost/LSTM formatting
 │   ├── models/                # Phase 4: XGBoost, LSTM, ensemble, shared evaluation
-│   ├── evaluation/            # SHAP analysis
+│   ├── evaluation/            # SHAP analysis, model comparison report
+│   ├── monitoring/            # Phase 7: feature drift between two windows (Evidently)
 │   ├── serving/               # Inference scripts (planned — Phase 6)
-│   └── paths.py               # Shared data/model folder locations
+│   ├── paths.py               # Shared data/model folder locations
+│   └── windows.py             # Baseline / observation / prediction windows
 ├── data/
 │   ├── raw/                   # Generated synthetic data (parquet, gitignored)
 │   └── processed/             # Weekly features + train/val/test splits (gitignored)
@@ -79,9 +82,9 @@ gfn-churn-prediction/
 ├── mlruns/                    # MLflow runs (gitignored)
 ├── notebooks/                 # Phase-by-phase EDA, development, and validation notebooks
 ├── configs/                   # Canonical docs: data design, feature spec, temporal conventions
-├── docs/                      # Results write-ups (Phase 4)
+├── docs/                      # Results write-ups (Phase 4, model comparison, full scale, drift, retraining)
 ├── tests/                     # Unit tests (pytest) + data-invariant checks (marked `data`)
-├── .github/workflows/         # CI: ruff lint + unit tests on push/PR
+├── .github/workflows/         # CI: ruff lint + unit tests on push/PR; training smoke test by hand
 ├── infrastructure/
 │   └── docker/                # Spark dev cluster (terraform/ planned for Phase 6)
 ├── PROJECT_PLAN.md            # Phases, progress checklist, decision log
@@ -142,6 +145,8 @@ uv run python -m src.dataset.validate
 
 Both read `data/raw/` and `data/processed/` by default; `--raw-dir` and `--processed-dir` select other folders.
 
+The time windows are options of the feature and the dataset pipeline, e.g. `--obs-start-week 7` for everything two weeks later. The default is the standard dataset. See [configs/temporal_conventions.md](configs/temporal_conventions.md).
+
 You can also generate individual tables:
 
 ```bash
@@ -167,6 +172,17 @@ uv run python -m src.models.backfill_v1
 
 MLflow 3.x refuses to open a local file store unless `MLFLOW_ALLOW_FILE_STORE=true` is set. Training code sets it automatically; the `mlflow ui` command needs it spelled out. MLflow also sends anonymous usage data by default; set `MLFLOW_DISABLE_TELEMETRY=true` to turn that off.
 
+### Monitoring & Retraining
+
+```bash
+# HTML report: which model features changed between two windows? Both need the same number of weeks
+uv run python -m src.monitoring.drift_report --reference REF.parquet --current CUR.parquet
+```
+
+- **Drift** ([docs/phase7_drift.md](docs/phase7_drift.md)): 31 of 50 columns differ between weeks 7–8 and 11–12. All of it comes from users who left, a game event and the calendar. With 25,000 users on each side the report gives no false alarm on unchanged data and finds a latency increase of 10%, but not one of 5%. With few users, and for rare events such as downgrades, it is much less reliable.
+- **Retraining** ([docs/phase7_retraining.md](docs/phase7_retraining.md)): a model trained two weeks later ranks better, but mostly because 72% of the churners in its window had already stopped playing. At the threshold chosen on all users it finds none of those who were still playing, so it must not be used with that threshold. With the same number of flags it finds more of them than the old model, and about as many as a rule without a model.
+- **Training smoke test** ([.github/workflows/training-smoke.yml](.github/workflows/training-smoke.yml)): 2,000 users through the whole pipeline and a short XGBoost fit with a sanity floor. Started by hand.
+
 ### Tests & Lint
 
 ```bash
@@ -183,7 +199,7 @@ uv run pytest -m "not data"       # unit tests only (what CI runs)
 - [x] **Phase 4** — Model training (XGBoost, LSTM and ensemble done; closed on 2026-12-26 without meeting the target). The pre-registered success criterion was not met: ensemble test precision 0.717, needed 0.75. The hardened v2 data also missed its difficulty target: test AUC 0.9400, planned 0.85–0.93. The owner accepted the data anyway at CHECKPOINT 3 (2026-12-25); that is a waiver, not a pass. See [docs/phase4_results.md](docs/phase4_results.md)
 - [x] **Phase 5** — Experiment tracking with MLflow
 - [ ] **Phase 6** — AWS deployment (SageMaker, S3, ECR)
-- [ ] **Phase 7** — MLOps (CI/CD, monitoring, drift detection, auto-retraining)
+- [ ] **Phase 7** — MLOps: training smoke test, drift report and retraining simulation are done locally. Open: a first run of the smoke test on GitHub, schedules, monitoring of a deployed model (needs Phase 6)
 
 See [PROJECT_PLAN.md](PROJECT_PLAN.md) for progress detail and the decision log, and [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md) for the milestone-by-milestone execution plan.
 

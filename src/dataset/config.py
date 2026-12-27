@@ -1,15 +1,8 @@
 """Constants for Phase 3 dataset construction.
 
-`PRED_*` are the prediction-window boundaries used to derive the churn label.
 `TRAIN_RATIO` / `VAL_RATIO` define a 70/15/15 stratified split. `SEED` makes
-the split deterministic. See `configs/temporal_conventions.md` for the
-canonical week timeline.
+the split deterministic. The prediction window is defined in `src/windows.py`.
 """
-
-import datetime
-
-PRED_START = datetime.date(2024, 2, 26)  # calendar week 9 start
-PRED_END = datetime.date(2024, 3, 11)    # calendar week 11 start (exclusive)
 
 TRAIN_RATIO = 0.70
 VAL_RATIO = 0.15

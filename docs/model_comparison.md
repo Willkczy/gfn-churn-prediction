@@ -18,8 +18,11 @@ This is about which model to deploy later. The Phase 4 criterion stays **not met
 - **The ensemble adds nothing.** C and D differ by 0.0002 in PR-AUC, once in each direction.
 - **B, XGBoost on weekly values, was not shown to be good enough.** It is 0.012 and 0.014 behind the best
   model, and the range reaches 0.03. It is also not shown to be worse: both ranges include 0.
-- **A, the current XGBoost, is the weakest.** It is even behind logistic regression in PR-AUC on both
-  populations; on 1002 the whole range is below 0. The deployment plan (M10) still names this model.
+- **So B and C were not separated.** With five seeds the rule in practice picks the model with the highest mean; see
+  "Independent check".
+- **A, XGBoost with the current settings, is the weakest.** It is even behind logistic regression in PR-AUC on both
+  populations; on 1002 the whole range is below 0. A is five models retrained on v2.1. The file the deployment
+  plan (M10) names, `xgboost_v2.json`, is the same kind of model trained before the feature fix; it was not scored here.
 
 **The data missed a target.** v2 has test ROC-AUC 0.9400, above its 0.85–0.93 band. The owner waived that; it
 did not pass. The waiver covers v2.1 and everything on this page.
@@ -46,7 +49,12 @@ The rule asks for the simplest candidate whose range of "best minus this model" 
 | D | best | | +0.000 | −0.006 to +0.006 | not needed |
 | Logistic regression | +0.048 | +0.035 to +0.061 | +0.038 | +0.021 to +0.052 | not a candidate |
 
-With test users only, or with the same seeds for all models, the ranges change but the recommendation does not.
+With test users only, or with the same seeds for all models, the ranges change but the recommendation does not. For
+"best minus B" they are +0.006 to +0.017 and +0.008 to +0.020 with test users only, and −0.007 to +0.029 and −0.007
+to +0.033 with the same seeds.
+
+**Reference:** knowing only each user's persona, which no model may see, gives a PR-AUC of 0.690 and 0.689. Logistic
+regression is about there, A is below it, and the best model is about 0.05 above it.
 
 ## Secondary measures
 
@@ -84,7 +92,8 @@ look the same in weeks 5–8, and no model separates them (0.49–0.51).
 
 **There is a signal, and it is hardly used.** Users who played less in weeks 1–4 churn more often: 94–95% with at most 2 sessions
 a week, 74–76% with more than 6. That number alone gives 0.588 and 0.576 inside the group. No model gets it as a
-feature. A ranks the wrong way, higher for users who played more; the LSTM leans slightly the right way.
+feature. A, B and logistic regression rank the wrong way, higher for users who played more (rank correlation +0.13 to
++0.27). The LSTM leans slightly the right way on average (−0.14 and −0.12), but one of its five seeds does not.
 
 ## Why A falls behind
 
@@ -98,6 +107,22 @@ Looked at after the scores were known. These are explanations, not tested claims
   have 9–17 trees; the one with 73 scores 0.728 and 0.714, close to B. The weakest B has 7 trees, the weakest LSTM
   stopped after its first epoch. More trees might bring A close to B. Trying it needs new test data, because
   these two populations have now been seen.
+
+## Independent check (2026-12-27)
+
+A second session tried to refute this page. The recommendation stands. Every table and range reproduces with separate
+code, all 25 models retrain bit for bit, and the features do not change when everything after the cutoff is deleted
+from the raw data. The rules, the settings and the results are unchanged. It narrows what the result means:
+
+- **"The rule recommends the LSTM" means little more than "the LSTM has the highest mean".** Seeds alone push the upper
+  end of B's range 0.016–0.018 above its mean difference. To end below 0.01, B would have had to be the best model
+  itself. Only C and D share seeds, so only that pair has a narrow range. The plan's limits mention the tendency, not how strong
+  it is here.
+- **The two populations are not two independent confirmations.** They score the same 25 trained models. The second one
+  rules out luck with the test users, not luck with the five training runs, and that is what leaves B and C open:
+  with test users only, C's lead excludes 0. The LSTM is ahead in 20 and 21 of the 25 pairs of one LSTM and one B; every
+  pair it loses has the LSTM that stopped after its first epoch (seed 0).
+- **What would separate B and C:** roughly 20 seeds each and a new population (an estimate from the spread of five seeds).
 
 ## Limits
 

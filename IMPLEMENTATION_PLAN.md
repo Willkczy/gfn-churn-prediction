@@ -477,6 +477,14 @@ Nothing in this milestone runs before this checkpoint.
 
 > **Steps 1–3 approved before M10 (owner, 2026-12-26).** Step 4 depends on M10. Step 5 is not part of the
 > approval.
+>
+> **Steps 1–3 done 2026-12-27.** Differences from the steps below:
+> - Step 1: started by hand only, the nightly schedule is the owner's decision. It includes the Spark step, because the
+>   dataset needs it. Run locally, **not yet on GitHub**.
+> - Step 2: weeks 11–12 are compared with weeks 7–8, not with the four-week observation window (`docs/phase7_drift.md`).
+> - Step 3: the baseline moves along (weeks 3–6). The fixed rule says to replace the old model, but at its threshold the new one finds no
+>   churner who still plays; the recommendation is not to (`docs/phase7_retraining.md`). Checked independently: with the
+>   same number of flags it finds more of them than the old model, see "Independent check" there.
 
 **Branch:** `feature/phase7-mlops`
 
@@ -515,4 +523,4 @@ Nothing in this milestone runs before this checkpoint.
 | M8 | Paths/CLI/validate.py cleanup | — |
 | M9 | Done 2026-12-27 — 200K users in separate folders, `data/raw` and `data/processed` untouched; results in `docs/full_scale_run.md` | — |
 | M10 | AWS deployment — **on hold** (owner, 2026-12-26) | CP5: account/budget/endpoint-type before any AWS call |
-| M11 | MLOps: CI training, Evidently drift, retraining sim. Steps 1–3 approved before M10 | — |
+| M11 | Steps 1–3 done 2026-12-27 (smoke test not yet run on GitHub): CI training, Evidently drift, retraining sim. Step 4 waits for M10, step 5 is open | — |

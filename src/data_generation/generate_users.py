@@ -5,6 +5,7 @@ import pandas as pd
 
 # --- Scale config ---
 SCALE = {
+    "tiny": 2_000,  # CI smoke test only: too few users for a result
     "small": 50_000,
     "full": 200_000,
 }

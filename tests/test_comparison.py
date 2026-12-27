@@ -44,10 +44,12 @@ def _make_population(folder, seed, n=600):
     pd.DataFrame({"user_id": user_ids, "persona": persona}).to_parquet(raw / "users.parquet")
     early = pd.DataFrame({"user_id": user_ids, "start_time": pd.Timestamp("2024-01-10")})
     late = pd.DataFrame({"user_id": user_ids[~churns], "start_time": pd.Timestamp("2024-02-28")})
-    pd.concat([early, late]).to_parquet(raw / "session_logs.parquet")
-    _weekly_features(user_ids, churns.astype(float), rng).to_parquet(
-        processed / "weekly_features.parquet"
-    )
+    weekly = _weekly_features(user_ids, churns.astype(float), rng)
+    weekly.to_parquet(processed / "weekly_features.parquet")
+    # The pipeline compares the number of sessions in the features and in the raw data.
+    n_obs = int(weekly["weekly_session_count"].sum())
+    obs = pd.DataFrame({"user_id": user_ids[0], "start_time": [pd.Timestamp("2024-02-10")] * n_obs})
+    pd.concat([early, obs, late]).to_parquet(raw / "session_logs.parquet")
     dataset_pipeline.run(raw, processed)
     return raw, processed
 
