@@ -11,24 +11,28 @@ OBS_WEEKS = 12
 PERSONA_PROFILES = {
     "hardcore": {
         "sessions_per_week": (14, 3),
+        "weekly_count_sigma": 1,
         "session_duration_min": (150, 40),
         "peak_hour_ratio": 0.5,
         "weekend_ratio": 0.4,
     },
     "regular": {
         "sessions_per_week": (6, 2),
+        "weekly_count_sigma": 1,
         "session_duration_min": (90, 30),
         "peak_hour_ratio": 0.6,
         "weekend_ratio": 0.5,
     },
     "casual": {
-        "sessions_per_week": (2, 1),
+        "sessions_per_week": (2, 2),  # v2: sigma 1 -> 2, see "v2 hardening" below
+        "weekly_count_sigma": 2,  # v2: 1 -> 2
         "session_duration_min": (40, 15),
         "peak_hour_ratio": 0.7,
         "weekend_ratio": 0.6,
     },
     "about_to_churn": {
         "sessions_per_week": (5, 2),
+        "weekly_count_sigma": 1,
         "session_duration_min": (80, 25),
         "peak_hour_ratio": 0.6,
         "weekend_ratio": 0.5,
@@ -51,7 +55,30 @@ RESOLUTION_BY_TIER = {
 
 EXIT_TYPES = ["normal", "crash", "disconnect", "timeout"]
 EXIT_WEIGHTS_NORMAL = [0.85, 0.05, 0.07, 0.03]
-EXIT_WEIGHTS_DEGRADED = [0.50, 0.18, 0.22, 0.10]
+EXIT_WEIGHTS_DEGRADED = [0.70, 0.12, 0.13, 0.05]  # v2: softened from [0.50, 0.18, 0.22, 0.10]
+
+# --- v2 hardening (IMPLEMENTATION_PLAN.md M4) ---
+# v1 was too easy (XGBoost test ROC-AUC 0.969): every about_to_churn user decayed on
+# the same schedule. v2 makes the churn signal weaker and less uniform:
+#   1. Decay onset differs per user, so late-onset users show only 1-2 decayed weeks
+#      inside the observation window (calendar weeks 5-8).
+#   2. Partial churners decay to a small nonzero floor instead of 0.0. They look like
+#      churners but keep sparse sessions in weeks 9-10, so most are labeled churn=0.
+#   3. Casual users vary more in session frequency, both between users and from week to
+#      week (sigma 1 -> 2 for each, PERSONA_PROFILES), so more have quiet fortnights.
+#   4. Exit types shift less while a user decays (EXIT_WEIGHTS_DEGRADED).
+#   5. Bug fix: the weekly count noise no longer creates sessions in a week that has
+#      decayed to exactly zero. In v1, ~25% of churners escaped the label that way.
+# See configs/temporal_conventions.md section 3 for the resulting decay table.
+DECAY_ONSET_WEEKS = (6, 7, 8)  # 1-indexed calendar weeks, equally likely (v1: always 6)
+DECAY_PER_WEEK = 0.25
+DECAY_END_WEEK = 9  # start of the prediction window: decay is complete from here on
+PARTIAL_CHURNER_SHARE = 0.30  # share of about_to_churn users
+PARTIAL_CHURNER_FLOOR = (0.15, 0.30)  # uniform range of the final decay factor
+
+# Decay profiles use their own random stream. Drawing them from the session stream would
+# move the hot event weeks, which are its first draw, and with them the churn rate.
+_DECAY_PROFILE_STREAM = 1
 
 
 # --- Helper functions ---
@@ -130,6 +157,49 @@ def _generate_hot_weeks(rng: np.random.Generator) -> dict[int, float]:
     return {int(w): round(rng.uniform(1.3, 1.8), 2) for w in hot_weeks}
 
 
+def draw_decay_profiles(users_df: pd.DataFrame, seed: int) -> pd.DataFrame:
+    """
+    Draw each about_to_churn user's decay onset and final decay factor.
+    Returns a DataFrame indexed by user_id with:
+      onset_week  - first decayed calendar week (1-indexed)
+      decay_floor - decay factor from DECAY_END_WEEK on; 0.0 except for partial churners
+    Deterministic given (users_df, seed), so analyses can rebuild it. Like `persona`, it
+    describes how the data was made and must never become a model feature.
+    """
+    rng = np.random.default_rng([seed, _DECAY_PROFILE_STREAM])
+    n = len(users_df)
+    onset_week = rng.choice(DECAY_ONSET_WEEKS, size=n)
+    is_partial = rng.random(n) < PARTIAL_CHURNER_SHARE
+    floor = rng.uniform(*PARTIAL_CHURNER_FLOOR, size=n)
+
+    profiles = pd.DataFrame(
+        {"onset_week": onset_week, "decay_floor": np.where(is_partial, floor, 0.0)},
+        index=pd.Index(users_df["user_id"], name="user_id"),
+    )
+    return profiles[(users_df["persona"] == "about_to_churn").to_numpy()]
+
+
+def _decay_multipliers(
+    calendar_week: int, onset_week: int, decay_floor: float
+) -> tuple[float, float]:
+    """
+    Return (decay_factor, duration_multiplier) for one 1-indexed calendar week.
+    The factor drops by DECAY_PER_WEEK each week from onset, then jumps to its final level
+    at DECAY_END_WEEK. Without the jump, users with onset 7-8 would still be active in the
+    prediction window and would not churn.
+    """
+    if calendar_week < onset_week:
+        return 1.0, 1.0
+    if calendar_week >= DECAY_END_WEEK:
+        decay_factor = decay_floor
+    else:
+        decay_factor = max(
+            decay_floor, 1.0 - DECAY_PER_WEEK * (calendar_week - onset_week + 1)
+        )
+    duration_multiplier = max(0.3, 0.7 - 0.15 * (calendar_week - onset_week))
+    return decay_factor, duration_multiplier
+
+
 # --- Core generation ---
 
 def _generate_user_sessions(
@@ -140,7 +210,13 @@ def _generate_user_sessions(
     game_popularity_weights: np.ndarray,
     hot_weeks: dict[int, float],
     rng: np.random.Generator,
+    onset_week: int | None = None,
+    decay_floor: float = 0.0,
 ) -> list[dict]:
+    """
+    Generate one user's sessions. `onset_week` is None for users who never decay
+    (every persona except about_to_churn).
+    """
     profile = PERSONA_PROFILES[persona]
     quality = QUALITY_PROFILES[tier]
     sessions = []
@@ -157,23 +233,14 @@ def _generate_user_sessions(
         calendar_week = week + 1
         week_start = OBS_START + pd.Timedelta(weeks=week)
 
-        # --- Decay logic for about_to_churn users ---
-        # Decay starts at calendar week 6 (mid-obs-window) and reaches 0.0
-        # at calendar week 9 (start of prediction window), so users with
-        # this persona produce zero sessions during the pred window (9-10)
-        # and yield churn=1.
-        #   cal week 6 -> 0.75   cal week 7 -> 0.50
-        #   cal week 8 -> 0.25   cal week 9+ -> 0.00
-        if persona == "about_to_churn" and calendar_week >= 6:
-            decay_factor = 1.0 - 0.25 * (calendar_week - 5)
-            decay_factor = max(decay_factor, 0.0)
-            duration_multiplier = 0.7 - 0.15 * (calendar_week - 6)
-            duration_multiplier = max(duration_multiplier, 0.3)
-            use_degraded_exit = True
+        # --- Decay logic for about_to_churn users (see _decay_multipliers) ---
+        use_degraded_exit = onset_week is not None and calendar_week >= onset_week
+        if use_degraded_exit:
+            decay_factor, duration_multiplier = _decay_multipliers(
+                calendar_week, onset_week, decay_floor
+            )
         else:
-            decay_factor = 1.0
-            duration_multiplier = 1.0
-            use_degraded_exit = False
+            decay_factor, duration_multiplier = 1.0, 1.0
 
         # Number of sessions this week
         weekly_count = int(round(base_sessions_per_week * decay_factor))
@@ -182,7 +249,10 @@ def _generate_user_sessions(
         if calendar_week in hot_weeks:
             weekly_count = int(round(weekly_count * hot_weeks[calendar_week]))
 
-        weekly_count = max(0, int(rng.normal(weekly_count, 1)))
+        # Count noise. Skipped for a fully decayed week: noise around zero would create
+        # sessions for a user who has already left (the M1 churn-gap bug).
+        if weekly_count > 0:
+            weekly_count = max(0, int(rng.normal(weekly_count, profile["weekly_count_sigma"])))
 
         for _ in range(weekly_count):
             # --- Bad experience carry-over: chance to skip this session ---
@@ -298,6 +368,8 @@ def generate_session_logs(
     hot_weeks = _generate_hot_weeks(rng)
     print(f"Hot event weeks: {hot_weeks}")
 
+    decay_profiles = draw_decay_profiles(users_df, seed).to_dict("index")
+
     all_sessions = []
     total_users = len(users_df)
 
@@ -313,6 +385,7 @@ def generate_session_logs(
             game_popularity_weights=game_popularity_weights,
             hot_weeks=hot_weeks,
             rng=rng,
+            **decay_profiles.get(row["user_id"], {}),
         )
         all_sessions.extend(user_sessions)
 

@@ -2,8 +2,8 @@
 
 The v1 model predates MLflow. This reads its saved files under `models/` and logs
 them as a run tagged `data_version=v1-easy`, so the pre-hardening baseline stays
-comparable after the M4 data regeneration. Run it BEFORE re-executing
-`notebooks/phase4_xgboost.ipynb`, which overwrites the same files.
+comparable after the M4 data regeneration. The notebook now writes `xgboost_v2`, so the
+v1 files can no longer be recreated by running it.
 
 Run:
   uv run python -m src.models.backfill_v1

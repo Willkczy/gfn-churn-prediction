@@ -22,19 +22,22 @@
 
 > `persona` column exists in users table but must be **excluded from model features** — it's data leakage.
 
-## Churn Decay Mechanism (about_to_churn users, weeks 6–12)
+## Churn Decay Mechanism (about_to_churn users)
 
 This is the core pattern the model should learn to detect. Week numbers below
-are **1-indexed calendar weeks** (see [temporal_conventions.md](temporal_conventions.md)).
+are **1-indexed calendar weeks**. The full decay table is in
+[temporal_conventions.md](temporal_conventions.md) §3.
 
-- `decay_factor` = max(0, 1.0 − 0.25 × (`calendar_week` − 5))
-  → week 6=0.75, 7=0.50, 8=0.25, 9–12=0.00
-- `duration_multiplier` = max(0.3, 0.7 − 0.15 × (`calendar_week` − 6))
-- Exit type shifts from [85% normal, 5% crash, 7% disconnect, 3% timeout] to **[50% normal, 18% crash, 22% disconnect, 10% timeout]**
+- Each user starts to decay in week 6, 7 or 8 (equally likely). The session factor drops
+  0.25 per week from then on.
+- **Full churners** (70%): factor 0.00 from week 9 → no sessions → `churn = 1`.
+- **Partial churners** (30%): the factor stops at a floor of 0.15–0.30, so they keep sparse
+  sessions in weeks 9–10 and most of them are labeled `churn = 0`.
+- `duration_multiplier` = max(0.3, 0.7 − 0.15 × (`calendar_week` − onset week))
+- Exit type shifts from [85% normal, 5% crash, 7% disconnect, 3% timeout] to **[70% normal, 12% crash, 13% disconnect, 5% timeout]** from the onset week on
 - Session count and duration progressively decline
-- Game diversity narrows
 
-**Implication for modeling**: The observation window (week 5–8) captures the **full transition** from normal to deep decay. Week 5 looks normal; weeks 6–8 show progressively stronger decline (factor 0.75 → 0.25). Weeks 9–10 (prediction window) hit zero, so virtually every about_to_churn user yields `churn = 1`. The model must learn the week 5→8 decline pattern in the obs window.
+**Implication for modeling**: the observation window (weeks 5–8) shows 1–3 decayed weeks, depending on onset. Users with onset in week 8 are hard to spot. Partial churners look like churners in the features but usually carry a `churn = 0` label, so even a model that recognizes every about_to_churn user cannot reach perfect precision.
 
 ## Dynamic Causal Relationships
 
@@ -68,8 +71,11 @@ These create realistic sequential dependencies — important for LSTM:
 |---|---|---|---|---|
 | hardcore | (14, 3) | (150, 40) | 0.5 | 0.4 |
 | regular | (6, 2) | (90, 30) | 0.6 | 0.5 |
-| casual | (2, 1) | (40, 15) | 0.7 | 0.6 |
+| casual | (2, 2) | (40, 15) | 0.7 | 0.6 |
 | about_to_churn | (5, 2) | (80, 25) | 0.6 | 0.5 |
+
+Sessions/week is drawn once per user and clamped to at least 1. Each week then adds noise
+(σ = 2 for casual, 1 for everyone else), unless the user has fully decayed that week.
 
 ## Subscription & Payment Patterns
 
@@ -106,3 +112,85 @@ These create realistic sequential dependencies — important for LSTM:
 - Resolution distribution varies by tier (free mostly 720p/1080p, ultimate mostly 1440p/4K)
 
 **Implication for modeling**: Noise means the model can't rely on clean thresholds. Hot weeks affect all users equally, so week-over-week changes during hot weeks are less informative — baseline comparison features help compensate.
+
+## v2 Hardening
+
+What changed from v1. Round 1 is the proposal approved at CHECKPOINT 2 (2026-12-24);
+round 2 is the one allowed adjustment and is what the code generates now.
+
+| Parameter | v1 | Round 1 | Round 2 |
+|---|---|---|---|
+| Decay onset | week 6 for everyone | week 6, 7 or 8 | same |
+| Partial churners (final level 0.15–0.30 instead of 0.0) | none | 25% | **30%** |
+| Casual sessions/week (μ, σ between users) | (2, 1) | (2, 2) | same |
+| Casual count noise σ from week to week | 1 | 1 | **2** |
+| Exit weights while decaying (normal/crash/disconnect/timeout) | 50/18/22/10% | 70/12/13/5% | same |
+| Count noise on fully decayed weeks | applied (M1 bug) | skipped | same |
+
+The plan left three details open. They were settled before round 1 was generated:
+
+- **Weeks 9+ for late onset:** the factor jumps to its final level in week 9. Only then do
+  full churners with onset 7–8 have no sessions in the prediction window.
+- **Casual σ:** the plan says "widen" without a number. 2 matches the σ of regular and
+  about_to_churn.
+- **Partial churners have no guaranteed session.** Their floor goes through the same
+  rounding and noise as every other week, so some of them end up with `churn = 1`.
+
+Everything else is as in v1, including the hot event weeks (8 and 9 with seed 42), the
+disconnect counts and the frame-drop rates of decaying users.
+
+### Pre-registered acceptance bands
+
+Written and committed on 2026-12-24, **before** any v2 data was generated
+(IMPLEMENTATION_PLAN.md M4, CHECKPOINT 2 approved by the owner the same day).
+
+| Measure | Band |
+|---|---|
+| Overall churn rate (all users) | **13–18%** |
+| Retrained XGBoost (`xgboost_v2`, unchanged `XGB_PARAMS`) test ROC-AUC | **0.85–0.93** |
+
+Rules fixed in advance:
+
+- If either measure is outside its band, the generation parameters may be adjusted **once**.
+  Both sets of numbers are kept. If the second result is still outside, stop and report.
+- The adjustment may only use the parameters approved at CHECKPOINT 2: decay onset, partial
+  churners, casual frequency variance, exit-type weights, and the count-noise guard.
+- Test data is scored once per generated dataset, at the final evaluation. Thresholds and the
+  choice of adjustment look at train/val only.
+
+### Round 1 result and the adjustment
+
+Round 1 missed the churn band: **12.88%** (6,440 of 50,000). Its val ROC-AUC was 0.968,
+almost the same as v1 (0.972). The adjustment was chosen from round 1 train/val results only,
+and written down before round 1 was scored on test and before round 2 was generated:
+
+- **Casual week-to-week noise σ 1 → 2.** The proposal wants casual users with naturally quiet
+  fortnights. The wider σ between users barely did that (casual churn 3.3% → 3.8%), because
+  the clamp at 1 session/week cuts off the low end.
+- **Partial churners 25% → 30%.** More users who fade like churners but are labeled 0.
+
+Estimate for round 2, from reweighting round 1 val predictions: churn 13.6%, val ROC-AUC
+about 0.958. **The AUC band is not expected to be met.** Within the approved parameters, even
+extreme values that keep churn at 13% or more were estimated at 0.937 or higher. The reason is
+the disconnect count and frame-drop rate of decaying users, which still identify the
+about_to_churn persona (val ROC-AUC 0.997 for persona) and are outside the approved scope.
+
+### Final result: churn band met, AUC band missed
+
+| | v1 | Round 1 | Round 2 (current) | Band |
+|---|---|---|---|---|
+| Churn rate | 12.23% | 12.88% | **13.62%** | 13–18% ✅ |
+| Test ROC-AUC | 0.9688 | 0.9712 | **0.9400** | 0.85–0.93 ❌ |
+| Test PR-AUC | 0.7090 | 0.7726 | 0.6448 | |
+| Val ROC-AUC | 0.9720 | 0.9679 | 0.9517 | |
+| Val recall at precision ≥ 0.75 | 0.881 | 0.857 | 0.626 | |
+| Val ROC-AUC when the score is used to guess about_to_churn | 0.9994 | 0.9969 | 0.9907 | |
+
+The adjustment is used up, so generation stops here (CHECKPOINT 3 is the owner's call).
+Churn by persona in round 2: about_to_churn 75.0% (full churners 100%, partial 17.9%),
+casual 8.0%, regular 0.2%, hardcore 0%.
+
+What still gives the answer away: decaying users average 1.5 disconnects per session against
+0.3 for everyone else, and drop about 5× as many frames. Neither was in the approved scope.
+Retraining without the four disconnect, frame-drop and exit-type columns lowers val ROC-AUC
+from 0.952 to 0.940.

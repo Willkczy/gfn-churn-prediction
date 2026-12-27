@@ -30,7 +30,7 @@ def test_churn_rate_within_expected_band():
         rates.append(df["churn"].mean())
 
     for rate in rates:
-        assert 0.10 <= rate <= 0.20, f"churn rate {rate:.1%} outside expected 10-20% band"
+        assert 0.13 <= rate <= 0.18, f"churn rate {rate:.1%} outside the 13-18% v2 band"
 
 
 @skip_if_no_data

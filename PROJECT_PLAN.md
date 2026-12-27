@@ -83,7 +83,7 @@
   - [x] XGBoost v1 baseline trained — test AUC 0.969, PR-AUC 0.709 (models/xgboost_v1_*)
   - [x] Investigate churn-rate gap (M1) — root cause: unguarded session-count noise (`generate_session_logs.py:185`) lets ~25% of about_to_churn users escape the label via ghost sessions; fix folded into M4
   - [x] Tests + CI safety net before data regen (M2)
-  - [ ] Harden data generation v2 + regen + retrain XGBoost v2 (M4; target AUC band 0.85–0.93)
+  - [ ] Harden data generation v2 + regen + retrain XGBoost v2 (M4) — done on `data/harden-generation-v2`: churn 13.6% (in band), test AUC 0.940 (band 0.85–0.93 missed); open until CHECKPOINT 3
   - [ ] SHAP feature importance on v2 (M5)
   - [ ] LSTM model (M6)
   - [ ] Ensemble — success: recall@precision≥0.75 beats XGBoost by ≥2pp (M7)
@@ -96,12 +96,12 @@
 |---|---|---|
 | game_catalog | 200 | 0.0 MB |
 | users | 50,000 | 0.5 MB |
-| session_logs | 3,557,265 | 98.5 MB |
-| subscription_events | 38,763 | 0.5 MB |
-| payments | 238,948 | 2.3 MB |
+| session_logs | 3,560,610 | 94.5 MB |
+| subscription_events | 38,538 | 0.5 MB |
+| payments | 239,048 | 2.3 MB |
 
-**Current branch**: `feature/phase4-model-training` (from `develop`)
-**Next Step**: IMPLEMENTATION_PLAN.md M1 — investigate the churn-rate gap (12.2% actual vs 15–18% designed), read-only, findings to user before any code changes.
+**Current branch**: `data/harden-generation-v2` (stacked on `chore/paths-and-validation`)
+**Next Step**: IMPLEMENTATION_PLAN.md CHECKPOINT 3 — owner decides how to proceed with v2 (test AUC 0.940 missed the 0.85–0.93 band).
 
 ---
 
@@ -137,7 +137,11 @@
 | 2026-07-05 | M2 complete — added pytest suite (24 tests: labels, split, aggregation/reshape, evaluate, data-invariants), a row-count guard in `reshape_lstm`, ruff config + mechanical cleanup, and a GitHub Actions CI workflow (ruff + `pytest -m "not data"` on push/PR to develop/feature/**/chore/**) | Zero tests existed despite two prior silent-failure bugs (0-indexed decay bug, unanchored .gitignore rule). Safety net needed before the M4 regen so the hardening effect is verifiable, not just asserted. |
 | 2026-12-24 | M3 complete — MLflow 3.19 tracking via `src/models/tracking.py::log_run` (experiment `gfn-churn`, tag `data_version`), wired into the XGBoost notebook; v1 baseline backfilled as `data_version=v1-easy` | Kept the local file store decided on 2026-07-05. MLflow 3.x puts that store in maintenance mode and blocks it by default, so `log_run` sets `MLFLOW_ALLOW_FILE_STORE=true`; moving to SQLite is an open question for the owner. |
 | 2026-12-24 | M8 done before M4 — `src/paths.py`, CLI flags on the three pipeline entry points, and `python -m src.dataset.validate` (26 checks: 16 from the Phase 2 validation notebook, 10 from Phase 3) | M4 regenerates the data and needs the flags and the runnable validation. Refactor verified by comparing old-code and new-code outputs on the same input. `--output-dir` was added to data generation so new data can be built without overwriting `data/raw/`. The orphan intermediates named in the plan were already gone, and no notebook reads them. |
+| 2026-12-24 | M4 CHECKPOINT 2 approved — v2 hardening uses the plan's Starting proposal as written plus the M1 bug fix. Acceptance bands pre-registered before generation: churn rate 13–18%, XGBoost v2 test ROC-AUC 0.85–0.93, at most one parameter adjustment (`configs/data_design.md`, "v2 Hardening") | Bands fixed before seeing any v2 number, so the result cannot be tuned to pass. |
+| 2026-12-24 | v2 generator implemented: decay onset {6,7,8}, 25% partial churners (floor 0.15–0.30), casual σ 1→2, softer exit weights, count noise skipped on zero weeks. Details the plan left open: the factor jumps to its final level in week 9 for every onset; partial churners get no guaranteed session; decay profiles use their own random stream so hot weeks stay at 8 and 9 | Without the week-9 jump, onset 7–8 users stay active in the prediction window and churn drops to about 7%. A shared random stream would move the hot weeks and mix that effect into the v1→v2 comparison. |
+| 2026-12-24 | v2 round 1 missed the churn band (12.88%, band 13–18%; val ROC-AUC 0.968). The one allowed adjustment: casual week-to-week noise σ 1→2, partial churners 25%→30%. Chosen from train/val only | Both stay within the parameters approved at CHECKPOINT 2. Disconnect counts and frame drops are the main giveaway but were not approved, so they are unchanged and left for the owner. |
+| 2026-12-25 | v2 round 2 is the final generation: churn 13.62% (in band), XGBoost v2 test ROC-AUC 0.9400 (band 0.85–0.93 missed). Stopped as pre-registered; no further tuning. Round 1 metrics kept as `xgboost_v2_round1` (local file and MLflow) | One adjustment was allowed and it is used. Remaining giveaway is the disconnect count and frame-drop rate of decaying users, outside the approved scope. |
 
 ---
 
-*Last updated: 2026-12-24*
+*Last updated: 2026-12-25*
