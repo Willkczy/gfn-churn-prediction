@@ -62,7 +62,8 @@ labels and splits as before (`tests/test_windows.py`, `tests/test_feature_window
 | Drift, the buffer | `--obs-start-week 11 --obs-weeks 2` | 7–10 | 11–12 | after the data, no labels |
 
 - Both the feature pipeline and the dataset pipeline take these options and need the same ones. The dataset
-  pipeline stops if the features were built with other windows.
+  pipeline stops if the features were built with another observation window. It cannot see with which baseline
+  they were built: a different `--baseline-weeks` goes unnoticed.
 - Labels are refused when the prediction window runs past week 12; everybody would count as churned.
 - The `*_last_4w` columns cover the whole observation window, so with `--obs-weeks 2` they cover two weeks.
   Features of windows with different lengths cannot be compared.
