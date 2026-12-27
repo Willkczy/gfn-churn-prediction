@@ -384,6 +384,7 @@ Report the outcome either way — a negative result gets written up honestly.
 >    users without sessions in weeks 5–8. Same raw data, new `data_version=v2.1-feature-fix`.
 >    **Done 2026-12-26**, branch `fix/feature-cutoff-and-inactivity`; see `configs/data_design.md`, "v2.1".
 > 2. A new, fair comparison of the models. It does not reopen the M7 verdict.
+>    **Done 2026-12-26**, branch `feature/model-comparison`; see `docs/model_comparison.md`.
 > 3. M9.
 > 4. M11 steps 1–3. Doing M11 before M10 is approved.
 >
