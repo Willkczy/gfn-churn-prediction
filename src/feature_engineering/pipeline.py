@@ -47,11 +47,11 @@ def build_weekly_features(
     payments: DataFrame,
 ) -> DataFrame:
     obs_sessions = build_obs_sessions(sessions)
-    user_date_scaffold = build_user_date_scaffold(spark, obs_sessions)
+    user_date_scaffold = build_user_date_scaffold(spark, users)
 
     session_features = compute_session_features(obs_sessions)
     session_features_filled, engagement_features = compute_engagement_features(
-        spark, sessions, obs_sessions, session_features, user_date_scaffold
+        spark, users, sessions, obs_sessions, session_features, user_date_scaffold
     )
     streaming_features = compute_streaming_features(obs_sessions)
     game_features = compute_game_features(obs_sessions, games)

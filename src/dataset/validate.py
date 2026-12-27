@@ -169,6 +169,16 @@ def weekly_game_nulls_match_inactive_weeks(d: Datasets) -> str:
     )
 
 
+@check
+def weekly_inactive_days_match_inactive_weeks(d: Datasets) -> str:
+    """No sessions means inactive, not unknown: the streak covers at least that whole week."""
+    idle = d.weekly[d.weekly["weekly_session_count"] == 0]
+    days = idle["longest_inactive_days"]
+    n = int((~days.between(7, 7 * idle["week_num"])).sum())
+    _require(n == 0, f"{n:,} zero-session weeks with a streak below 7 or above 7 x week_num")
+    return f"streak of 7 days or more in all {len(idle):,} zero-session weeks"
+
+
 # ---------------------------------------------------------------------------
 # Weekly features — value ranges
 # ---------------------------------------------------------------------------

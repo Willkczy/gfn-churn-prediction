@@ -27,7 +27,9 @@
 - [x] `session_count_wow_change` — week-over-week session count change rate (week 1 = null)
 - [x] `playtime_wow_change` — week-over-week playtime change rate (week 1 = null)
 - [x] `rolling_avg_playtime_slope` — slope of 4-week rolling average playtime (computed at aggregation)
-- [x] `longest_inactive_days` — max consecutive days with no session (within obs window)
+- [x] `longest_inactive_days` — max consecutive days with no session (within obs window). The streak keeps
+  running across weeks, and each week holds the longest streak that reaches into it. A user without any
+  session has 7, 14, 21, 28
 - [x] `session_count_vs_baseline` — obs window avg session count / baseline (week 1–4) avg
 - [x] `playtime_vs_baseline` — obs window avg playtime / baseline avg playtime
 
@@ -99,4 +101,8 @@ Churn rate is ~13.6% in each split (stratification preserved).
 - `quality_downgrade_count`: deferred — requires defining "usual resolution" per user
 - `new_game_trial_rate`: week 1 = null (no history to compare against)
 - 0-session days included in daily stats (important for churn signal)
+- Users without any session in weeks 5–8 are inactive, not unknown (since `v2.1-feature-fix`): their
+  `longest_inactive_days` ends at 28 and their `vs_baseline` ratios are 0. Before, they got 0 days and a
+  null ratio, which the LSTM fill turned into 1.0 ("same as usual"). The ratios stay null only for users
+  without sessions in weeks 1–4
 - Payment features aggregated over obs window (4 weeks) only

@@ -18,12 +18,13 @@ from .config import BASELINE_END, BASELINE_WEEKS, DATA_START, OBS_WEEKS
 
 def compute_engagement_features(
     spark: SparkSession,
+    users: DataFrame,
     sessions: DataFrame,
     obs_sessions: DataFrame,
     session_features: DataFrame,
     user_date_scaffold: DataFrame,
 ) -> tuple[DataFrame, DataFrame]:
-    all_user_weeks = obs_sessions.select("user_id").distinct().crossJoin(
+    all_user_weeks = users.select("user_id").crossJoin(
         spark.createDataFrame(
             [(i,) for i in range(1, OBS_WEEKS + 1)], ["week_num"]
         )

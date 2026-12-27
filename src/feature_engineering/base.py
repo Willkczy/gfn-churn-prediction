@@ -4,7 +4,8 @@
 (window-local 1..4) and `duration_min` derived columns, and with `end_time` capped
 at the prediction cutoff. `user_date_scaffold` is the user × calendar-day cross
 product used by anything that needs to count 0-session days (longest inactive
-streak, daily playtime volatility).
+streak, daily playtime volatility). It covers every user in the users table: one
+without any session in the window is inactive on all 28 days, not unknown.
 """
 
 from pyspark.sql import DataFrame, SparkSession
@@ -37,7 +38,7 @@ def build_obs_sessions(sessions: DataFrame) -> DataFrame:
     )
 
 
-def build_user_date_scaffold(spark: SparkSession, obs_sessions: DataFrame) -> DataFrame:
+def build_user_date_scaffold(spark: SparkSession, users: DataFrame) -> DataFrame:
     obs_dates = spark.sql(
         f"""
         SELECT explode(sequence(
@@ -50,5 +51,4 @@ def build_user_date_scaffold(spark: SparkSession, obs_sessions: DataFrame) -> Da
         "week_num",
         (F.datediff(F.col("date"), F.lit(OBS_START)) / 7).cast("int") + 1,
     )
-    obs_user_ids = obs_sessions.select("user_id").distinct()
-    return obs_user_ids.crossJoin(obs_dates)
+    return users.select("user_id").crossJoin(obs_dates)

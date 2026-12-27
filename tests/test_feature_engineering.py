@@ -52,6 +52,8 @@ SESSIONS = {
         (datetime(2024, 1, 28, 23), datetime(2024, 1, 29, 1)),  # baseline -> observation
         (datetime(2024, 2, 11, 23), datetime(2024, 2, 12, 2)),  # calendar week 6 -> 7
     ],
+    "stopped_before_week_5": [BASELINE],
+    "never_played": [],
 }
 
 
@@ -115,3 +117,26 @@ def test_sessions_across_other_week_boundaries_keep_their_full_length(weekly):
     rows = weekly["crosses_other_weeks"]
     assert [r["total_playtime_min"] for r in rows] == [0, 180, 0, 0]
     assert rows[1]["playtime_vs_baseline"] == pytest.approx(180 / 30)
+
+
+# --- Users without any session in the observation window -----------------------------------
+
+@pytest.mark.parametrize("user", ["stopped_before_week_5", "never_played"])
+def test_user_without_sessions_is_inactive_every_day(weekly, user):
+    # The streak keeps running from week to week: 28 days at the end of the window, not 0.
+    assert [r["longest_inactive_days"] for r in weekly[user]] == [7, 14, 21, 28]
+    assert [r["weekly_session_count"] for r in weekly[user]] == [0, 0, 0, 0]
+
+
+def test_user_who_stopped_playing_is_at_zero_percent_of_baseline(weekly):
+    # A null here becomes 1.0 ("same as usual") in the LSTM input.
+    for col in ("session_count_vs_baseline", "playtime_vs_baseline"):
+        assert [r[col] for r in weekly["stopped_before_week_5"]] == [0, 0, 0, 0]
+        # Without baseline sessions there is nothing to compare with.
+        assert [r[col] for r in weekly["never_played"]] == [None] * 4
+
+
+def test_inactive_streak_of_an_active_user(weekly):
+    # Sessions on 02-14, 02-20 and 02-25; the window starts on 01-29.
+    streaks = [r["longest_inactive_days"] for r in weekly["crosses_cutoff"]]
+    assert streaks == [7, 14, 16, 5]
