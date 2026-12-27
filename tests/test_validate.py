@@ -158,6 +158,9 @@ BREAKAGES = {
     "weekly_wow_change_null_in_week_1": _set_weekly("playtime_wow_change", 0.1),
     "weekly_streaming_nulls_match_inactive_weeks": _set_weekly("avg_fps", np.nan),
     "weekly_game_nulls_match_inactive_weeks": _set_weekly("genre_entropy", np.nan),
+    "weekly_inactive_days_match_inactive_weeks": _set_weekly(
+        "longest_inactive_days", 0, lambda w: w["weekly_session_count"] == 0
+    ),
     "weekly_ratios_between_0_and_1": _set_weekly("weekend_ratio", 1.01),
     "weekly_values_non_negative": _set_weekly("refund_count", -1),
     "weekly_normalized_median_near_1": _set_weekly(

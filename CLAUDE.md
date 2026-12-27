@@ -8,6 +8,7 @@ GFN Churn Prediction — end-to-end ML pipeline predicting user churn on a cloud
 - **Phase 4** (model training): closed by the owner at CHECKPOINT 4 (2026-12-26) as **criterion not met**, not merged or tagged — data hardened to v2 and XGBoost v2 trained (test AUC 0.940; v1 was 0.969), SHAP done, LSTM trained (saved seed: test AUC 0.952, PR-AUC 0.716 against 0.645; five-seed range 0.648–0.716), ensemble built
 - The pre-registered M7 criterion was **not met**: ensemble test precision 0.717, needs 0.75 (recall +16.6pp over XGBoost v2, needs 2pp). Never report it as passed — see `docs/phase4_results.md`
 - The +16.6pp is the gap between two val-frozen thresholds and moves a lot with the val sample; do not quote it as a stable gain — see "Independent check" in `docs/phase4_results.md`
+- `data/processed/` holds `v2.1-feature-fix` (2026-12-26): v2 raw data, same users, labels and splits, two feature bugs fixed. The saved Phase 4 models and notebooks belong to v2; rerunning those notebooks now would overwrite `models/xgboost_v2*` and `lstm_v1*` with v2.1 models — see `configs/data_design.md`, "v2.1"
 - Execution follows `IMPLEMENTATION_PLAN.md` (milestones M1–M11 with user checkpoints); background in `DEVELOPMENT_PLAN.md`
 - Known issue: v2 churn rate (13.6%) is inside its 13–18% band, but test AUC (0.9400) **missed** the 0.85–0.93 band. The owner accepted v2 anyway at CHECKPOINT 3 (2026-12-25) and M5–M7 continue on it; never report v2 as having passed — see `configs/data_design.md`, "v2 Hardening"
 

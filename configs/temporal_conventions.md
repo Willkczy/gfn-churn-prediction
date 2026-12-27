@@ -50,6 +50,25 @@ source of the historical off-by-one decay bug (see §5).
 | Prediction | 9–10 | Churn label window. `churn = 1` iff a user has zero sessions in weeks 9–10. About-to-churn users reach their final decay level in week 9: 0.0, or 0.15–0.30 for partial churners. |
 | Buffer     | 11–12 | Reserved for retraining simulation in Phase 7. Not used in training or labeling. |
 
+### Prediction cutoff: 2024-02-26 00:00
+
+Features may only use what is known at the end of week 8.
+
+- A session belongs to the week (and day) it **starts** in, with its full length. This holds for every
+  boundary in the table in §1, including baseline → observation: a session from Sunday 23:00 to Monday
+  01:00 counts 120 minutes in the earlier week and nothing in the later one.
+- **The cutoff is the exception.** A session still running at 2024-02-26 00:00 counts as a session of
+  week 8, but only its minutes before the cutoff count. `build_obs_sessions` caps `end_time` there, so
+  every duration and every gap between sessions follows. Until `data_version=v2.1-feature-fix`
+  (2026-12-26) the full length was used, which leaked up to 12 hours of the prediction window.
+- As a result week 8 loses those minutes while weeks 5–7 keep theirs, so week 8 playtime is slightly
+  low compared with the other weeks.
+- **Known limit:** the per-session columns (exit type, disconnects, frame drops, average latency, …)
+  are single values for the whole session and cannot be split at the cutoff. For a session still
+  running at the cutoff they include what happened after it.
+- The churn label also goes by start time. A session that runs past the cutoff does not make a user
+  active in the prediction window.
+
 ### Phase 2 internal `week_num`
 
 The feature-engineering output (`weekly_features.parquet`) uses a **window-local**
