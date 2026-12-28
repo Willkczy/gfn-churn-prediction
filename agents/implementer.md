@@ -18,7 +18,7 @@ If the task cannot be done within these files, stop and ask.
 **Done when:**
 - <a command and what it must show>
 - `uv run ruff check src/ tests/` passes
-- `uv run pytest -q -rs` passes and every skipped test is explained; the `data` tests are not skipped
+- `OMP_NUM_THREADS=1 uv run pytest -q -rs` passes and every skipped test is explained; the `data` tests are not skipped
 - <if `src/feature_engineering/` changed: the Spark command in `AGENTS.md` passes>
 - everything is committed on your branch
 

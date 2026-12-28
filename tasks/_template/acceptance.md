@@ -5,7 +5,7 @@
 ## Correctness (must all hold; repaired until they do, at most two rounds)
 | # | Criterion | Command | Expected |
 |---|---|---|---|
-| C1 | Lint and unit tests | `uv run ruff check src/ tests/ && uv run pytest -q -rs` | Pass; `data` tests not skipped |
+| C1 | Lint and unit tests | `uv run ruff check src/ tests/ && OMP_NUM_THREADS=1 uv run pytest -q -rs` | Pass; `data` tests not skipped |
 | C2 | Dataset is valid | `uv run python -m src.dataset.validate --raw-dir … --processed-dir …` | All checks pass |
 | C3 | Nothing after the cutoff reaches the features | Change every value that is only known after the cutoff, in sessions that start after it **and** in sessions that run across it. Build the features again | Bit for bit the same |
 | C4 | | | |

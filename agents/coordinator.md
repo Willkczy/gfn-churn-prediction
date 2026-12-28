@@ -30,6 +30,7 @@ owner decide before any result is known.
      --worktree new-child --name <name> --base-branch <branch-with-the-commits-it-needs> --agent claude --setup run
    ```
    - Always give `--base-branch`. Without it the worktree starts from `develop` and has none of the milestone's work.
+   - Orca puts your Git name before the branch: `--name fix-leak` gives `<user>/fix-leak`. The receipt shows it.
    - The implementer starts from the milestone branch, a reviewer from the implementer's branch.
    - Reviewers: one `--agent codex`, one `--agent claude`, started together.
    - One writer at a time. Two only if their files do not overlap and the interface between them is already committed.

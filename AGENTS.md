@@ -49,7 +49,7 @@ Week numbers are **1-indexed calendar weeks**, 2024-01-01 to 2024-03-25. `config
 ```bash
 uv sync                                          # once per checkout
 uv run ruff check src/ tests/
-uv run pytest -q -rs                             # -rs lists every skipped test with its reason
+OMP_NUM_THREADS=1 uv run pytest -q -rs           # -rs lists every skipped test with its reason
 uv run python -m src.dataset.validate            # 29 checks on data/raw and data/processed
 
 # Spark tests. Not part of the uv environment; any Java 8, 11 or 17 works. On the owner's Mac:
@@ -61,7 +61,8 @@ JAVA_HOME=/opt/homebrew/opt/openjdk@11 uv run --no-project --python 3.11 --with 
 the Spark tests in the uv environment. Always report the skipped tests and why. The data tests must not be skipped
 where data exists, and a change to `src/feature_engineering/` needs the Spark command above.
 
-On macOS set `OMP_NUM_THREADS=1` when XGBoost and PyTorch load in one process. Run one heavy job (data generation,
+**On macOS always set `OMP_NUM_THREADS=1`** for tests and training. Without it XGBoost and PyTorch crash each other
+(segmentation fault, exit 134 or 139). That is the environment, not your change. Run one heavy job (data generation,
 Spark on full data, training) at a time.
 
 ## Conventions
