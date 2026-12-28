@@ -1,4 +1,5 @@
-# Runs in every new Orca worktree. The agent starts only once the environment is ready.
+# Runs in new Orca worktrees, once the owner has approved this script in Orca; until then Orca skips it and says so.
+# The agent starts only when the environment is ready.
 scripts:
   setup: |
     uv sync

@@ -4,6 +4,7 @@
 
 - Branch: `feature/<milestone>`
 - Approval commit of spec and acceptance criteria: `<hash>`
+- Commit of the accepted acceptance tests (step 2): `<hash>`
 - Orca Run: `<run id>`
 
 ## Owner's decisions

@@ -28,7 +28,7 @@ owner ⇄ main session (coordinator)
 | 2 | Acceptance tests, from the spec alone | Test author (implementer template) | Tests that fail for the right reason |
 | 3 | The change | Implementer | Commit, raw evidence |
 | 4 | Review | Two reviewers in parallel, one of them Codex | Findings with a reproduction |
-| 5 | Fix, at most 2 rounds | The same implementer; the same reviewer rechecks only its findings | No confirmed finding open, or **owner decides** |
+| 5 | Fix, at most 2 rounds | The same implementer; the same reviewer rechecks only its findings, on the fix commit | No confirmed finding open, or **owner decides** |
 | 6 | Data build, training, freeze | One worker, one heavy job at a time | Frozen settings committed, checksums of the models |
 | 7 | Score once on new test users | Coordinator. **The owner picks the seed only after the freeze** | Results file |
 | 8 | Recompute the numbers | Another model, own code | Same numbers, or a finding |
@@ -44,7 +44,7 @@ as missed.
 | Role | Gets | Does not get | Returns |
 |---|---|---|---|
 | Coordinator | `STATUS.md`, spec, reports | Full logs, large pieces of code | Decisions, next task |
-| Implementer | Spec, the 2–3 sections it names | History of other milestones | Commit, evidence, what is unverified |
+| Implementer | Spec, the sections it names, required reading | History of other milestones | Commit, evidence, what is unverified |
 | Reviewer | Spec, acceptance criteria, diff | The author's reasoning, `log.md` | Reproducible findings |
 | Training worker | Frozen settings, commands | The test seed | Paths of result files, short summary |
 

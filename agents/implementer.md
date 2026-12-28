@@ -8,7 +8,7 @@ the conversation.
 
 <One sentence: the result that must be true at the end.>
 
-**Read first:** `tasks/<milestone>/spec.md`, <file and section>, <file and section>.
+**Read first:** "Required reading" in `AGENTS.md` for what you change, `tasks/<milestone>/spec.md`, <file and section>, <file and section>.
 
 **Change:** <what must behave differently. The result, not the steps.>
 
@@ -41,8 +41,9 @@ A failing check is a result to report, not a failed task.
 ---
 
 ## Variants
-- **Acceptance tests (step 2).** May edit `tests/` only. Works from the spec, before the change exists. Must show that each test
-  fails on the current code, and that it fails because of the behavior in the spec, not because of an import error.
+- **Acceptance tests (step 2).** Works from the spec, before the change exists. Replace "You may edit" with the new test
+  files only, and the pytest line with: the new tests **fail** on the current code because of the behavior in the spec,
+  not because of an import error or missing data; all other tests still pass.
 - **Training and freeze (step 6).** No code changes. Writes to new folders only. Reports paths, checksums, val scores and
   timings. Does not get the test seed and does not score any test users.
 - **Write-up (step 9).** Every number comes from a results file, which is named. "Never claim" in `AGENTS.md` applies.

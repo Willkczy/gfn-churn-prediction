@@ -1,6 +1,6 @@
 # <Milestone>: spec
 
-*Status: draft / approved by the owner on YYYY-MM-DD*
+*Status: draft / approved by the owner on YYYY-MM-DD (set before the approval commit, not changed after it)*
 
 ## Goal
 <What is true afterwards that is not true now, and why it matters. Two or three sentences.>

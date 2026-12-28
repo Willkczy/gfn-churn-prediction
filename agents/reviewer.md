@@ -35,9 +35,10 @@ reproductions.
 ---
 
 ## Variants
-- **Recheck (step 5).** Same reviewer, only its own findings: fixed, not fixed, or author's objection accepted. New findings only
+- **Recheck (step 5).** Same reviewer, after `git switch --detach <fix-commit>`. Only its own findings: fixed, not fixed, or author's objection accepted. New findings only
   if the fix caused them.
-- **Recompute (step 8).** Target: `<results file>` and the tables in `<document>`. Compute every number again from the saved
-  predictions and the raw data with your own code. Do not import `src/models/`, `src/evaluation/` or `src/dataset/`.
+- **Recompute (step 8).** Target: `<results file>`. Predictions and raw data are in `<absolute path in the primary
+  checkout>`, read only. Compute every number again from them with your own code. Do not import `src/models/`, `src/evaluation/` or `src/dataset/`.
   Report each number as equal, different (both values), or not reproducible. Bootstrap ranges may differ by 0.004.
-- **Claims (step 9).** Target: the text. For every statement: which number supports it, and does that number carry it?
+- **Claims (step 9).** Target: the text and its tables. Every number equals the results file. For every statement: which
+  number supports it, and does that number carry it?
