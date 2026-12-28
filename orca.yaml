@@ -1,5 +1,6 @@
-# Runs in new Orca worktrees, once the owner has approved this script in Orca; until then Orca skips it and says so.
-# The agent starts only when the environment is ready.
+# Runs in new Orca worktrees; the agent starts when it is done. Orca can skip it until the owner approves this script
+# in the app (seen on 2026-12-28, even with --setup run). The receipt then has a warning. That is harmless here:
+# the first `uv run` builds the same environment.
 scripts:
   setup: |
     uv sync
