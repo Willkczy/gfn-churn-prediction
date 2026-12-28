@@ -1,0 +1,6 @@
+# Gitignored files Orca copies into every new worktree. Private copies: a worker can overwrite them without
+# touching the primary checkout. Do not use worktree.sharedDirectories in orca.yaml for these, that is a link.
+data/raw/*.parquet
+data/processed/*.parquet
+data/processed/*.npz
+models/

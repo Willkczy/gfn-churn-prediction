@@ -1,6 +1,6 @@
 # GFN Churn Prediction — Project Plan
 
-> **Purpose**: Track project phases, progress, and key decisions. For data schemas, see `CLAUDE.md`. For feature definitions, see `configs/feature_spec.md`. For generation logic, see `src/data_generation/`.
+> **Purpose**: Track project phases, progress, and key decisions. For where things stand now, see `STATUS.md`. For rules and data schemas, see `AGENTS.md`. For feature definitions, see `configs/feature_spec.md`. For generation logic, see `src/data_generation/`.
 
 ---
 
@@ -109,8 +109,7 @@
 | subscription_events | 38,538 | 0.5 MB |
 | payments | 239,048 | 2.3 MB |
 
-**Current branch**: `develop`; everything above is merged
-**Next Step**: the owner's decisions. The four items approved at CHECKPOINT 4 are done: the two feature-bug fixes, a new fair model comparison, M9, M11 steps 1–3. M10 is on hold. Phase 4 is closed with its M7 criterion **not met** (see the M7 row in the decision log and `docs/phase4_results.md`), on v2 data whose test AUC also missed its band (0.9400, band 0.85–0.93; waived, not passed). Nothing is merged or tagged.
+**Current state and next step**: see `STATUS.md`.
 
 ---
 
@@ -163,7 +162,8 @@
 | 2026-12-27 | Independent checks of the model comparison and of M9 written into `docs/model_comparison.md` and `docs/full_scale_run.md`. No rule, result or verdict changed. Comparison: the LSTM has the highest mean, but it was not separated from XGBoost on weekly values. M9: +0.024 is the gain from more train and more val users together; the training users alone give +0.016, and +0.008 to +0.010 on val without early stopping | The documents said more than the numbers show. One statement was wrong: the heaviest Spark stage has four large tasks that run at the same time, not five. v2's AUC band is still missed (waived), and the Phase 4 criterion stays not met. |
 | 2026-12-27 | Second review of everything since `develop`, by another model (Codex). All tables reproduce and no verdict changes. Fixed now, without effect on any saved dataset, model or result: the validator counts the labels again from the raw sessions and the pipeline refuses raw data with missing days (29 checks); the retraining comparison checks the files it scores and that the window really is two weeks later; the LSTM input has a fixed list of columns and no user can get a week of another one; a gain of exactly 2 points counts; the comparison can be repeated with `--output-dir`. Corrected in the documents: +0.024 is +0.023 (M9), and "uses nothing after the cutoff" was wrong. **Left for the next data version:** the quality columns of sessions running across the cutoff (a leak), the order of generated sessions, upgrades after their downgrade, and the third payment nobody skips | The leak is small on val (LSTM PR-AUC 0.736 → 0.729, same order of the models), and fixing it means new features and training everything again. Predicting only users who still play would need the same, so both can be done at once. The rows above keep their original wording |
 | 2026-12-27 | Everything since M2 merged to `develop`: PR #3 to #14, in order, each after its own tests. This includes Phase 4, whose merge had been held back since CHECKPOINT 4. No tag. First run of the training smoke test on GitHub: 2,000 users, Spark included, 29 of 29 checks, test ROC-AUC 0.938 and PR-AUC 0.720, both above the floors | Owner's decision. Merging does not change a result: the Phase 4 criterion stays **not met**, and v2's AUC band stays missed (waived, not passed). |
+| 2026-12-28 | Agent workflow set up: `AGENTS.md` (rules for every agent, Codex did not get `CLAUDE.md` before), `STATUS.md` (one page: now, next, open decisions), `agents/` (coordinator, implementer, reviewer), `tasks/_template/`, `.worktreeinclude` and `orca.yaml` for Orca worktrees. `DELEGATION_GUIDE.md` removed | One agent writes, several check: the leak in the quality columns was found by another model after a check by the same one had missed it. Rules, results and open decisions are kept; only their place changed |
 
 ---
 
-*Last updated: 2026-12-27*
+*Last updated: 2026-12-28*

@@ -87,6 +87,10 @@ gfn-churn-prediction/
 ├── .github/workflows/         # CI: ruff lint + unit tests on push/PR; training smoke test by hand
 ├── infrastructure/
 │   └── docker/                # Spark dev cluster (terraform/ planned for Phase 6)
+├── agents/                    # How AI agents work together on a milestone, task templates
+├── tasks/                     # Spec, acceptance criteria and log of each milestone
+├── STATUS.md                  # One page: current state, next step, open decisions
+├── AGENTS.md                  # Rules for every coding agent (CLAUDE.md imports it)
 ├── PROJECT_PLAN.md            # Phases, progress checklist, decision log
 ├── DEVELOPMENT_PLAN.md        # Evidence-based roadmap (from repo audit)
 ├── IMPLEMENTATION_PLAN.md     # Milestone-by-milestone execution plan
