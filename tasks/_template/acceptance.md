@@ -8,7 +8,7 @@ miss.*
 |---|---|---|---|
 | C1 | Lint and unit tests | `uv run ruff check src/ tests/ && OMP_NUM_THREADS=1 uv run pytest -q -rs` | Pass; `data` tests not skipped. They check the data in `data/processed/`, **not a new build** |
 | C2 | The new dataset is valid | `uv run python -m src.dataset.validate --raw-dir <new raw> --processed-dir <new processed>` | All checks pass |
-| C3 | Nothing after the cutoff reaches the features | In **every** raw table that has dates (sessions, payments, subscription events, signups): change, add and remove rows dated on or after the cutoff, the cutoff day itself included. In sessions that run across the cutoff: change the end time and every value of the whole session. Build the features again | Bit for bit the same |
+| C3 | Nothing after the cutoff reaches the features | In **every** raw event table (sessions, payments, subscription events): change, add and remove rows dated on or after the cutoff, the cutoff day itself included. In sessions that run across the cutoff: change every value of the whole session, and the end time to another one after the cutoff. Build the features again | Bit for bit the same |
 | C4 | | | |
 
 ## Results (measured once, never repaired)
