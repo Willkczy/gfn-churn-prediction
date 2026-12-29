@@ -48,6 +48,10 @@ left out of that check in this milestone.
 |---|---|---|
 | 2 | Three existing tests in `test_session_decay.py` generate sessions with seed 42 for 20–200 made-up users. The brief forbids seed 42. Change them to seed 7? | No, they stay and are allowed. The spec ("Seeds") forbids building the `v3` dataset with seed 42 early; made-up users say nothing about its churn rate. The brief was worded too broadly. Answered by the coordinator |
 | 2 | The helper `_make_population` in `tests/test_comparison.py` gives all observation sessions to one user, so nobody is predicted and 17 tests stop with an error (also in `test_retraining.py`). The file belongs to the second task. Change the helper now? | Yes, only the helper, in its own commit, no assertion changed. The spec allows the file in step 3; only the coordinator's division into two tasks put it later. For the scope check of task 2, `tests/test_comparison.py` is therefore an allowed file. Answered by the coordinator |
+| 2 | Spark on 50,000 users failed twice on this Mac: 1 GB driver memory is too little, then Spark could not reach itself over the Wi-Fi address. Run it with 4 GB and `SPARK_LOCAL_IP=127.0.0.1`? | Yes. Settings of the machine, not of the features; 4 GB is the value in `docs/full_scale_run.md`. Answered by the coordinator |
+
+**For every Spark run on 50,000 users on this Mac (step 6 and the two populations):**
+`PYSPARK_SUBMIT_ARGS="--driver-memory 4g pyspark-shell" SPARK_LOCAL_IP=127.0.0.1`
 
 ### Notes on the acceptance tests
 - The missed planted bug (5 minutes between starts not checked across a week boundary) is too rare in a small population. Only
