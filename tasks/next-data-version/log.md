@@ -3,7 +3,7 @@
 *Coordinator only. Reviewers do not read this file.*
 
 - Branch: `feature/next-data-version`, from `develop` at `0f72681`
-- Approval commit of spec and acceptance criteria: `<hash>`
+- Approval commit of spec and acceptance criteria: `22ec577` (2026-12-28)
 - Commit of the accepted acceptance tests (step 2): `<hash>`
 - Orca Run: `<run id>`
 
