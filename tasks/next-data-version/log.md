@@ -47,6 +47,7 @@ left out of that check in this milestone.
 | Task | Question | Answer, and where it follows from |
 |---|---|---|
 | 2 | Three existing tests in `test_session_decay.py` generate sessions with seed 42 for 20–200 made-up users. The brief forbids seed 42. Change them to seed 7? | No, they stay and are allowed. The spec ("Seeds") forbids building the `v3` dataset with seed 42 early; made-up users say nothing about its churn rate. The brief was worded too broadly. Answered by the coordinator |
+| 2 | The helper `_make_population` in `tests/test_comparison.py` gives all observation sessions to one user, so nobody is predicted and 17 tests stop with an error (also in `test_retraining.py`). The file belongs to the second task. Change the helper now? | Yes, only the helper, in its own commit, no assertion changed. The spec allows the file in step 3; only the coordinator's division into two tasks put it later. For the scope check of task 2, `tests/test_comparison.py` is therefore an allowed file. Answered by the coordinator |
 
 ### Notes on the acceptance tests
 - The missed planted bug (5 minutes between starts not checked across a week boundary) is too rare in a small population. Only
