@@ -36,7 +36,6 @@ from src.models.comparison import (
     predictions_path,
     read_frozen,
     require_arguments,
-    require_finished,
     require_training_data,
     scaler_path,
 )
@@ -316,7 +315,10 @@ def report(
     """Compare the saved scores. Reads no model and can be repeated with the same result."""
     holdout_seeds = check_holdout_seeds(holdout_seeds, setup)
     frozen = read_frozen(frozen_path or setup.frozen_path, setup)
-    require_finished(models_dir, "score", setup)
+    files = [predictions_path(models_dir, s, setup) for s in holdout_seeds]
+    missing = [p.name for p in files if not p.exists()]
+    if missing:
+        raise FileNotFoundError(f"Not scored yet: {missing}. If `score` was interrupted, run it again")
     _, train_labels = load_xgb_split("train", processed_dir)
     require_training_data(processed_dir, train_labels, frozen)
     _sessions_of(train_raw_dir, train_labels, setup)
@@ -330,11 +332,14 @@ def report(
         "flagged_share": frozen["train_churn_rate"],
         "populations": {},
     }
+    # Check all raw data first: the resampling of one population takes minutes.
+    data = {}
     for holdout_seed in holdout_seeds:
         raw_dir = holdout_dir / f"seed_{holdout_seed}" / "raw"
         predictions = pd.read_parquet(predictions_path(models_dir, holdout_seed, setup))
         predictions = predictions.set_index("user_id")
-        sessions = _sessions_of(raw_dir, predictions["y_true"], setup)
+        data[holdout_seed] = raw_dir, predictions, _sessions_of(raw_dir, predictions["y_true"], setup)
+    for holdout_seed, (raw_dir, predictions, sessions) in data.items():
         persona = _persona(raw_dir)
         early = sessions[sessions["start_time"] < BASELINE_END]
         in_group = (persona.loc[predictions.index] == GROUP).to_numpy()

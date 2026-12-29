@@ -10,7 +10,9 @@ this order:
 `train` uses train and val of `data/processed/` and writes the models under `models/` plus
 `docs/model_comparison_frozen.json`: every choice made on val and a SHA-256 of every model file.
 That file is committed before `score` runs. `score` refuses models that no longer match it and
-runs only once. A run that was interrupted can simply be started again. The test split files of the training data are never opened.
+runs only once. If one of them stops halfway, give the same command again; `score` then finishes with
+the populations it was started with and no others. The test split files of the training data are never
+opened.
 
 Without `--comparison` this is the comparison on v2.1. That run is done and its frozen choices are in git,
 so `train` refuses to run again. To repeat it, give all three commands the same `--output-dir DIR`:
@@ -32,7 +34,6 @@ import fcntl
 import hashlib
 import json
 import os
-import shutil
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -50,7 +51,7 @@ from sklearn.metrics import average_precision_score, roc_auc_score
 from sklearn.pipeline import Pipeline, make_pipeline
 from sklearn.preprocessing import StandardScaler
 
-from src.dataset.aggregation import LAST_COLS, MEAN_COLS, STATIC_COLS
+from src.dataset.aggregation import LAST_COLS, MEAN_COLS, STATIC_COLS, XGB_FEATURE_COLS
 from src.paths import RAW_DIR
 
 from .comparison_config import (
@@ -220,10 +221,28 @@ def weekly_counts(processed_dir: Path) -> pd.DataFrame:
     )
 
 
+def _digest(user_ids: pd.Series | pd.Index, values: pd.DataFrame | np.ndarray) -> str:
+    """The same for the same numbers of the same users, whatever their type and order in the file."""
+    ids = np.asarray(user_ids).astype(str)
+    order = np.argsort(ids, kind="stable")
+    numbers = np.asarray(values, dtype=np.float64)[order] + 0.0  # turns -0.0 into 0.0
+    numbers[np.isnan(numbers)] = np.nan  # there are several bit patterns for it
+    return hashlib.sha256("\n".join(ids[order]).encode() + numbers.tobytes()).hexdigest()
+
+
 def fingerprint(counts: pd.DataFrame) -> str:
     """Tells one generated population from another, wherever it is stored and whatever it is called."""
-    rows = counts.sort_values(["user_id", "week_num"]).to_csv(index=False)
-    return hashlib.sha256(rows.encode()).hexdigest()
+    rows = counts.astype({"week_num": float}).sort_values("week_num")
+    return _digest(rows["user_id"], rows[["week_num", "weekly_session_count"]])
+
+
+def data_fingerprint(inputs: Inputs) -> str:
+    """Everything the models and the saved scores use of a population."""
+    ids = inputs.labels.index
+    sequence = inputs.sequence[pd.Index(inputs.sequence_ids).get_indexer(ids)]
+    return _digest(ids, np.column_stack([
+        inputs.labels, inputs.flat.loc[ids], inputs.weekly.loc[ids], sequence.reshape(len(ids), -1)
+    ]))
 
 
 def require_data_version(
@@ -265,7 +284,10 @@ def require_training_data(processed_dir: Path, labels: pd.Series, frozen: dict) 
 
 
 # ---------------------------------------------------------------------------
-# One run at a time, and all of its files or none
+# One run at a time, and what is left if it stops
+#
+# Every file is written under a hidden name beside its place and then renamed, so a visible file is
+# always complete. The next run overwrites hidden files that are left.
 # ---------------------------------------------------------------------------
 
 @contextmanager
@@ -283,28 +305,15 @@ def only_run_in(models_dir: Path) -> Iterator[None]:
         os.close(folder)
 
 
-def unfinished_folder(models_dir: Path, step: str, setup: Comparison) -> Path:
-    """Exists only while the files of `step` are saved. If it is still there later, that was
-    interrupted, and the step may run again and replace what it had saved."""
-    return models_dir / f".{setup.prefix}_{step}_unfinished"
+def hidden(path: Path) -> Path:
+    return path.with_name(f".{path.name}")
 
 
-def start_saving(unfinished: Path) -> None:
-    unfinished.mkdir(exist_ok=True)
-    for path in unfinished.iterdir():
-        path.unlink()
-
-
-def finish_saving(unfinished: Path, elsewhere: dict[str, Path] | None = None) -> None:
-    """Move all files to the folder above, or to the path in `elsewhere`."""
-    for path in sorted(unfinished.iterdir()):
-        shutil.move(path, (elsewhere or {}).get(path.name, unfinished.parent / path.name))
-    unfinished.rmdir()
-
-
-def require_finished(models_dir: Path, step: str, setup: Comparison) -> None:
-    if unfinished_folder(models_dir, step, setup).exists():
-        raise RuntimeError(f"`{step}` was interrupted while saving in {models_dir}. Run it again")
+def publish(path: Path) -> None:
+    """Give a complete file its real name, in one step and only once it is on the disk."""
+    with open(hidden(path), "rb") as file:
+        os.fsync(file.fileno())
+    os.replace(hidden(path), path)
 
 
 def _sha256(path: Path) -> str:
@@ -381,22 +390,23 @@ def train(
     """Train everything on train/val, then save the models and all choices made on val."""
     frozen_path = frozen_path or setup.frozen_path
     seeds = seeds or setup.seeds
-    unfinished = unfinished_folder(models_dir, "train", setup)
 
     def refuse_if_done() -> None:
+        # The frozen file gets its name last. Until then its hidden file shows that the models
+        # belong to a run that stopped; it can be trained again, nobody can have scored with it.
         existing = sorted(p.name for p in models_dir.glob(f"{setup.prefix}_*"))
-        if (existing or frozen_path.exists()) and not unfinished.exists():
+        if frozen_path.exists() or (existing and not hidden(frozen_path).exists()):
             raise FileExistsError(f"Already trained: {existing or frozen_path}")
 
     refuse_if_done()  # before the folder is created
     models_dir.mkdir(parents=True, exist_ok=True)
     with only_run_in(models_dir):
         refuse_if_done()  # another run may have finished in between
-        return _train(processed_dir, frozen_path, seeds, setup, unfinished)
+        return _train(processed_dir, models_dir, frozen_path, seeds, setup)
 
 
 def _train(
-    processed_dir: Path, frozen_path: Path, seeds: tuple[int, ...], setup: Comparison, unfinished: Path
+    processed_dir: Path, models_dir: Path, frozen_path: Path, seeds: tuple[int, ...], setup: Comparison
 ) -> dict:
     train_set, scaler = load_inputs(processed_dir, ("train",))
     val_set, _ = load_inputs(processed_dir, ("val",), scaler)
@@ -433,14 +443,17 @@ def _train(
             for name in MODELS
         },
     }
-    start_saving(unfinished)
-    joblib.dump(scaler, scaler_path(unfinished, setup))
+    paths = {key: model_path(models_dir, *key, setup) for key in models}
     for (name, seed), model in models.items():
-        _save_model(model, name, model_path(unfinished, name, seed, setup))
-    frozen["sha256"] = {path.name: _sha256(path) for path in sorted(unfinished.iterdir())}
-    _save_scores(predictions_path(unfinished, "val", setup), val_set.labels, scores)
-    (unfinished / frozen_path.name).write_text(json.dumps(frozen, indent=2) + "\n")
-    finish_saving(unfinished, {frozen_path.name: frozen_path})
+        _save_model(model, name, hidden(paths[name, seed]))
+    joblib.dump(scaler, hidden(scaler_path(models_dir, setup)))
+    files = [*paths.values(), scaler_path(models_dir, setup)]
+    frozen["sha256"] = {path.name: _sha256(hidden(path)) for path in files}
+    files.append(predictions_path(models_dir, "val", setup))
+    _save_scores(hidden(files[-1]), val_set.labels, scores)
+    hidden(frozen_path).write_text(json.dumps(frozen, indent=2) + "\n")
+    for path in [*files, frozen_path]:
+        publish(path)
     return frozen
 
 
@@ -456,12 +469,15 @@ def predictions_path(models_dir: Path, which: int | str, setup: Comparison = V2_
 def check_holdout_seeds(
     holdout_seeds: tuple[int, ...] | None, setup: Comparison = V2_1
 ) -> tuple[int, ...]:
-    """The populations to use: those given, else those of `setup`. Refuses what `setup` forbids."""
-    seeds = tuple(holdout_seeds or setup.holdout_seeds or ())
+    """The populations to use: those given, else those of `setup`. Refuses what `setup` forbids.
+
+    Always in ascending order, so that the results do not depend on the order on the command line.
+    """
+    seeds = tuple(sorted(holdout_seeds or setup.holdout_seeds or ()))
     forbidden = sorted(set(seeds) & set(setup.forbidden_holdout_seeds))
     if forbidden:
         raise ValueError(f"Generator seeds {forbidden} are already used and must not be scored")
-    if setup.holdout_seeds and sorted(seeds) != sorted(setup.holdout_seeds):
+    if setup.holdout_seeds and seeds != tuple(sorted(setup.holdout_seeds)):
         raise ValueError(
             f"The populations of {setup.data_version} are {setup.holdout_seeds}, not {seeds}"
         )
@@ -512,26 +528,65 @@ def score(
     holdout_seeds: tuple[int, ...] | None = None,  # None = those of `setup`
     setup: Comparison = V2_1,
 ) -> None:
-    """Score all users of every new population with the frozen models and save the scores."""
+    """Score all users of every new population with the frozen models and save the scores.
+
+    Before the first prediction, the populations and their data are written down. From then on only
+    these can be scored in `models_dir`. If a run stops, the next one scores what is missing.
+    """
     holdout_seeds = check_holdout_seeds(holdout_seeds, setup)
+    frozen_path = frozen_path or setup.frozen_path
     with only_run_in(models_dir):
-        require_finished(models_dir, "train", setup)
-        frozen = load_frozen(frozen_path or setup.frozen_path, models_dir, setup)
-        _score(holdout_dir, models_dir, frozen, holdout_seeds, setup)
+        if not frozen_path.exists():
+            raise FileNotFoundError(f"{frozen_path} is missing: `train` has not finished. Run it (again)")
+        frozen = load_frozen(frozen_path, models_dir, setup)
+        started = _started_populations(models_dir, setup)
+        if started and set(started) != {str(s) for s in holdout_seeds}:
+            raise FileExistsError(f"Scoring was started with {list(started)} and can only go on with these")
+
+        populations, models, weights = _load_populations(holdout_dir, models_dir, frozen, holdout_seeds, setup)
+        data = {str(s): data_fingerprint(inputs) for s, inputs in populations.items()}
+        changed = [s for s in started or {} if started[s] != data[s]]
+        if changed:
+            raise FileExistsError(f"Scoring was started with other data for {changed}")
+        if not started:
+            record = record_path(models_dir, setup)
+            hidden(record).write_text(json.dumps(data, indent=2) + "\n")
+            publish(record)
+
+        for holdout_seed, inputs in populations.items():
+            path = predictions_path(models_dir, holdout_seed, setup)
+            if path.exists():
+                print(f"{holdout_seed}: scored before, kept -> {path.name}")
+                continue
+            _save_scores(hidden(path), inputs.labels, predict_all(models, weights, inputs))
+            publish(path)
+            print(f"{holdout_seed}: {len(inputs.labels):,} users scored -> {path.name}")
 
 
-def _score(
-    holdout_dir: Path, models_dir: Path, frozen: dict, holdout_seeds: tuple[int, ...], setup: Comparison
-) -> None:
-    # Any population, not only the given ones: nobody gets a second try with other users.
+def record_path(models_dir: Path, setup: Comparison = V2_1) -> Path:
+    """{generator seed: fingerprint of the data} of the populations that are or were being scored."""
+    return models_dir / f"{setup.prefix}_scored_populations.json"
+
+
+def _started_populations(models_dir: Path, setup: Comparison) -> dict[str, str] | None:
+    """The record of a run that stopped, None if nothing was scored. Refuses if all is scored."""
     val = predictions_path(models_dir, "val", setup)
     done = {p for p in models_dir.glob(predictions_path(models_dir, "*", setup).name) if p != val}
-    unfinished = unfinished_folder(models_dir, "score", setup)
-    # After an interruption the same populations may be scored again: the scores are the same.
-    again = {predictions_path(models_dir, s, setup) for s in holdout_seeds}
-    if done and not (unfinished.exists() and done <= again):
-        raise FileExistsError(f"Already scored: {sorted(p.name for p in done)}. The new test data is scored once")
+    record = record_path(models_dir, setup)
+    started = json.loads(record.read_text()) if record.exists() else None
+    # The scores of v2.1 are older than the record. Without one, nothing is left to finish.
+    missing = {predictions_path(models_dir, s, setup) for s in started or {}} - done
+    if done and not missing:
+        names = sorted(p.name for p in done)
+        raise FileExistsError(f"Already scored: {names}. The new test data is scored once")
+    return started
 
+
+def _load_populations(
+    holdout_dir: Path, models_dir: Path, frozen: dict, holdout_seeds: tuple[int, ...], setup: Comparison
+) -> tuple[dict[int, Inputs], dict[tuple[str, int], object], dict[int, float]]:
+    """All populations, models and ensemble weights. Everything that can be wrong with a population
+    has to be found here: after the first prediction it cannot be replaced any more."""
     scaler = joblib.load(scaler_path(models_dir, setup))
     models = {
         (name, seed): _load_model(
@@ -542,7 +597,6 @@ def _score(
         for seed in frozen["seeds"]
     }
     weights = {seed: frozen["models"]["ensemble"][str(seed)]["w"] for seed in frozen["seeds"]}
-    # Read every population before the first one is scored: a broken file must not use up the other.
     populations = {}
     # v2.1 was frozen without a fingerprint, and its populations are fixed.
     known = {frozen["train_data_fingerprint"]: "the training data"} if setup.is_v3 else {}
@@ -555,15 +609,14 @@ def _score(
             raise ValueError(f"{folder} holds the same users and sessions as {same_as}")
         inputs, _ = load_inputs(folder, ("train", "val", "test"), scaler)
         require_data_version(folder, counts, inputs.labels, setup, complete=True)
+        if list(inputs.flat.columns) != XGB_FEATURE_COLS:
+            raise ValueError(f"{folder}: the XGBoost files do not have the expected columns")
+        if np.isinf(inputs.flat).any(axis=None) or np.isinf(inputs.weekly).any(axis=None):
+            raise ValueError(f"{folder}: infinite values in the features")
+        if not np.isfinite(inputs.sequence).all():
+            raise ValueError(f"{folder}: missing or infinite values in the LSTM files")
         populations[holdout_seed] = inputs
-    start_saving(unfinished)
-    for holdout_seed, inputs in populations.items():
-        scores = predict_all(models, weights, inputs)
-        _save_scores(predictions_path(unfinished, holdout_seed, setup), inputs.labels, scores)
-    finish_saving(unfinished)
-    for holdout_seed, inputs in populations.items():
-        path = predictions_path(models_dir, holdout_seed, setup)
-        print(f"{holdout_seed}: {len(inputs.labels):,} users scored -> {path.name}")
+    return populations, models, weights
 
 
 def add_arguments(parser: argparse.ArgumentParser) -> None:

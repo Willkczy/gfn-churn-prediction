@@ -523,7 +523,7 @@ def _copy_of_trained(v3, folder):
     """The models of `v3`, not scored yet."""
     folder.mkdir()
     for path in (v3[0] / "out").iterdir():
-        if "predictions_5" not in path.name and "results" not in path.name:
+        if not any(part in path.name for part in ("predictions_5", "results", "scored")):
             (folder / path.name).write_bytes(path.read_bytes())
     return folder
 
@@ -730,95 +730,253 @@ def test_v2_1_keeps_its_two_populations(tmp_path, seeds):
 
 # --- One run at a time, and a run that was interrupted ---
 
-class Interrupted(Exception):
-    pass
+class Interrupted(BaseException):
+    """Like Ctrl-C: not an error that the code could handle."""
 
 
-def _fail_at(monkeypatch, module, name, call):
-    """`module.name` works until its `call`-th call, which stops the run."""
+def _stop(patch, module, name, call, after=False):
+    """The `call`-th call of `module.name` stops the run, before or after it has done its work."""
     real, calls = getattr(module, name), []
 
-    def fails(*args, **kwargs):
+    def stops(*args, **kwargs):
         calls.append(args)
+        if len(calls) == call and not after:
+            raise Interrupted
+        result = real(*args, **kwargs)
         if len(calls) == call:
             raise Interrupted
-        return real(*args, **kwargs)
-    monkeypatch.setattr(module, name, fails)
+        return result
+    patch.setattr(module, name, stops)
+
+
+def _files(folder):
+    return {p.name: p.read_bytes() for p in folder.iterdir()}
 
 
 SMALL_V3 = dataclasses.replace(V3, seeds=SEEDS)
+N_TRAIN_FILES = 11  # 8 models, scaler, val scores, frozen file
 
 
 @pytest.fixture(scope="module")
-def small_models(v3):
-    """Two seeds, trained once; `train` takes them from here in the tests below."""
+def small_run(v3, tmp_path_factory):
+    """`train` with two seeds and without a stop: how to call it in another folder, and its files.
+
+    The models are trained once; every later `train` gets them from here.
+    """
     processed = v3[0] / "build" / "processed"
     train_set, scaler = comparison.load_inputs(processed, ("train",))
     val_set, _ = comparison.load_inputs(processed, ("val",), scaler)
-    return comparison._train_models(train_set, val_set, SEEDS)
+    models, info = comparison._train_models(train_set, val_set, SEEDS)
+
+    def train(folder):
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setattr(comparison, "_train_models",
+                          lambda *args: (models, {k: dict(v) for k, v in info.items()}))
+            comparison.train(processed, **comparison.output_paths(folder, SMALL_V3), setup=SMALL_V3)
+    folder = tmp_path_factory.mktemp("small") / "out"
+    train(folder)
+    files = _files(folder)
+    assert len(files) == N_TRAIN_FILES
+    return train, files
 
 
 @pytest.mark.parametrize(
-    "module, name, call",
+    "name, call, after",
     [
-        (comparison, "fit_calibration", 7),  # nothing saved yet
-        (comparison, "_save_model", 3),
-        (comparison, "_save_scores", 1),
-        (comparison.shutil, "move", 1),
-        (comparison.shutil, "move", 5),  # some models are in place
-        (comparison.shutil, "move", 11),  # 8 models, scaler, val scores, frozen file
+        ("fit_calibration", 7, False),  # nothing saved yet
+        ("_save_model", 1, False), ("_save_model", 3, True), ("_save_scores", 1, True),
+        *(("publish", call, False) for call in range(1, N_TRAIN_FILES + 1)),
+        ("publish", N_TRAIN_FILES, True),
     ],
 )
-def test_an_interrupted_train_can_be_started_again(v3, small_models, tmp_path, monkeypatch, module, name, call):
-    monkeypatch.setattr(comparison, "_train_models", lambda *args: (small_models[0], {
-        k: dict(v) for k, v in small_models[1].items()}))
-    processed = v3[0] / "build" / "processed"
-    paths = {**comparison.output_paths(tmp_path / "out", SMALL_V3), "setup": SMALL_V3}
+def test_train_can_stop_at_every_step(v3, small_run, tmp_path, monkeypatch, name, call, after):
+    train, files = small_run
+    out = tmp_path / "out"
     with monkeypatch.context() as patch:
-        _fail_at(patch, module, name, call)
+        _stop(patch, comparison, name, call, after)
         with pytest.raises(Interrupted):
-            comparison.train(processed, **paths)
-    if name != "fit_calibration":
-        with pytest.raises(RuntimeError, match="`train` was interrupted"):
-            comparison.score(v3[0] / "new", holdout_seeds=HOLDOUTS, **paths)
+            train(out)
 
-    frozen = comparison.train(processed, **paths)
+    complete = (name, call, after) == ("publish", N_TRAIN_FILES, True)
+    if complete:  # nothing is left to do, and `score` works
+        with pytest.raises(FileExistsError, match="Already trained"):
+            train(out)
+        comparison.score(v3[0] / "new", **comparison.output_paths(out, SMALL_V3),
+                         holdout_seeds=HOLDOUTS, setup=SMALL_V3)
+        assert files.items() <= _files(out).items()
+        return
+    with pytest.raises(FileNotFoundError, match="`train` has not finished"):
+        comparison.score(v3[0] / "new", **comparison.output_paths(out, SMALL_V3),
+                         holdout_seeds=HOLDOUTS, setup=SMALL_V3)
+    train(out)
+    assert _files(out) == files
 
-    assert comparison.load_frozen(paths["frozen_path"], paths["models_dir"], SMALL_V3) == frozen
-    assert len(list((tmp_path / "out").iterdir())) == 11  # and no hidden folder
-    with pytest.raises(FileExistsError, match="Already trained"):
-        comparison.train(processed, **paths)
+
+@pytest.fixture(scope="module")
+def other_populations(v3, tmp_path_factory):
+    """Folders with the populations 501 and X, where X is not the population 502 of `v3`."""
+    root = tmp_path_factory.mktemp("others")
+    _make_v3_build(root / "third", seed=4, n_inactive=49)
+    # The same users and sessions as 502, but one value of one feature is different.
+    shutil.copytree(v3[0] / "new" / "seed_502", root / "changed")
+    path = root / "changed" / "processed" / "xgboost_val.parquet"
+    flat = pd.read_parquet(path)
+    flat.iloc[0, flat.columns.get_loc("avg_fps")] += 0.001
+    flat.to_parquet(path)
+    folders = {}
+    for name, seed, source in (("another seed", 503, "third"), ("other users", 502, "third"),
+                               ("one other value", 502, "changed")):
+        folder = root / name
+        folder.mkdir()
+        (folder / "seed_501").symlink_to(v3[0] / "new" / "seed_501")
+        (folder / f"seed_{seed}").symlink_to(root / source)
+        folders[name] = (folder, (501, seed))
+    return folders
 
 
 @pytest.mark.parametrize(
-    "module, name, call",
-    [(comparison, "_save_scores", 1), (comparison, "_save_scores", 2),
-     (comparison.shutil, "move", 1), (comparison.shutil, "move", 2)],
+    "name, call, after, scored",
+    [
+        ("predict_all", 1, False, 0), ("_save_scores", 1, False, 0), ("_save_scores", 1, True, 0),
+        ("publish", 1, True, 0),  # the record of the populations is written
+        ("publish", 2, False, 0), ("publish", 2, True, 1),
+        ("predict_all", 2, False, 1), ("_save_scores", 2, True, 1),
+        ("publish", 3, False, 1), ("publish", 3, True, 2),
+    ],
 )
-def test_an_interrupted_score_can_be_started_again(v3, tmp_path, monkeypatch, module, name, call):
+def test_score_can_stop_at_every_step(
+    v3, other_populations, tmp_path, monkeypatch, name, call, after, scored
+):
+    """Then only the same populations can be scored, and what is scored stays."""
     run = _unscored_run(v3, tmp_path)
     (run / "new").symlink_to(v3[0] / "new")
     (run / "build").symlink_to(v3[0] / "build")
+    out = run / "out"
     with monkeypatch.context() as patch:
-        _fail_at(patch, module, name, call)
+        _stop(patch, comparison, name, call, after)
         with pytest.raises(Interrupted):
             comparison.main(["score", *_v3_options(run, "holdout")])
-    with pytest.raises(RuntimeError, match="`score` was interrupted"):
-        comparison_report.main(_v3_options(run, "data", "holdout"))
-    if (name, call) == ("move", 2):  # the first population is in place: no other pair any more
+
+    def state():
+        return {p.name: (p.stat().st_mtime_ns, p.read_bytes()) for p in out.iterdir()}
+    stopped = state()
+    first = {n for n in stopped if n.startswith("comparison_v3_predictions_5")}
+    assert len(first) == scored
+    for folder, seeds in other_populations.values():
+        options = ["score", "--comparison", "v3", "--output-dir", str(out), "--holdout-dir", str(folder)]
+        with pytest.raises(FileExistsError, match="Scoring was started|Already scored"):
+            comparison.main([*options, "--holdout-seeds", *map(str, seeds)])
+    if scored < 2:
+        with pytest.raises(FileNotFoundError, match="Not scored yet"):
+            comparison_report.main(_v3_options(run, "data", "holdout"))
+        with pytest.raises(FileExistsError, match="Already trained"):
+            comparison.main(["train", *_v3_options(run, "data")])
+    assert state() == stopped
+
+    if scored == 2:
         with pytest.raises(FileExistsError, match="Already scored"):
-            comparison.main(["score", *_v3_options(run, "holdout", holdouts=(502, 503))])
+            comparison.main(["score", *_v3_options(run, "holdout")])
+    else:
+        comparison.main(["score", *_v3_options(run, "holdout", holdouts=HOLDOUTS[::-1])])
+    whole_run = {n: b for n, b in _files(v3[0] / "out").items() if n != "comparison_v3_results.json"}
+    whole_run[V3.frozen_path.name] = (out / V3.frozen_path.name).read_bytes()  # only formatted differently
+    assert _files(out) == whole_run
+    assert {n: stopped[n] for n in first}.items() <= state().items()  # not scored again
 
+
+@pytest.mark.parametrize("problem", ["path", "version", "copy of the build", "columns", "infinite"])
+def test_a_refused_population_does_not_use_up_the_attempt(v3, old_build, tmp_path, problem):
+    run = _unscored_run(v3, tmp_path)
+    before = _files(run / "out")
+    folder = tmp_path / "bad"
+    if problem == "version":
+        folder = old_build
+    elif problem == "copy of the build":
+        _make_v3_build(folder, seed=1)
+    elif problem != "path":
+        shutil.copytree(v3[0] / "new" / "seed_502", folder)
+        path = folder / "processed" / "xgboost_test.parquet"
+        flat = pd.read_parquet(path)
+        if problem == "columns":
+            flat = flat[[*flat.columns[1::-1], *flat.columns[2:]]]
+            for split in ("train", "val"):
+                other = path.with_name(f"xgboost_{split}.parquet")
+                pd.read_parquet(other)[flat.columns].to_parquet(other)
+        else:
+            flat.iloc[0, 0] = np.inf
+        flat.to_parquet(path)
+    with pytest.raises((ValueError, FileNotFoundError)):
+        _score(run, v3[0] / "new" / "seed_501", folder)
+    assert _files(run / "out") == before
+
+    (run / "new" / "seed_502").unlink()
+    (run / "new" / "seed_502").symlink_to(v3[0] / "new" / "seed_502")
     comparison.main(["score", *_v3_options(run, "holdout")])
+    assert not _nothing_was_scored(run)
 
-    for seed in HOLDOUTS:
-        file = f"comparison_v3_predictions_{seed}.parquet"
-        pd.testing.assert_frame_equal(
-            pd.read_parquet(run / "out" / file), pd.read_parquet(v3[0] / "out" / file)
-        )
-    assert not list((run / "out").glob(".*"))
-    with pytest.raises(FileExistsError, match="Already scored"):
-        comparison.main(["score", *_v3_options(run, "holdout")])
+
+def _store_differently(processed, how):
+    path = processed / "weekly_features.parquet"
+    weekly = pd.read_parquet(path)
+    if how == "shuffled":
+        weekly = weekly.sample(frac=1, random_state=0)[weekly.columns[::-1]]
+    elif how == "categories":
+        weekly["user_id"] = weekly["user_id"].astype("category")
+    else:
+        weekly = weekly.astype({"weekly_session_count": how, "week_num": how})
+    weekly.to_parquet(path)
+
+
+@pytest.mark.parametrize("how", ["float64", "float32", "int8", "Int64", "shuffled", "categories"])
+def test_the_build_is_recognized_however_it_is_stored(v3, tmp_path, how):
+    """As a new population it is refused, and for the report it is still the training data."""
+    build = tmp_path / "build"
+    _make_v3_build(build, seed=1)
+    _store_differently(build / "processed", how)
+    run = _unscored_run(v3, tmp_path)
+    with pytest.raises(ValueError, match="same users and sessions as the training data"):
+        _score(run, v3[0] / "new" / "seed_501", build)
+    assert _nothing_was_scored(run)
+
+    labels = pd.read_parquet(build / "processed" / "xgboost_train.parquet")["churn"]
+    comparison.require_training_data(build / "processed", labels, v3[1])
+
+
+def test_the_order_of_the_populations_changes_nothing(v3, tmp_path):
+    """`--holdout-seeds 1002 1001` must not rewrite the saved results in another order."""
+    assert comparison.check_holdout_seeds((1002, 1001)) == (1001, 1002)
+    root = v3[0]
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(comparison_report, "report",
+                      functools.partial(comparison_report.report, n_resamples=60))
+        shutil.copytree(root / "out", tmp_path / "out")
+        (tmp_path / "new").symlink_to(root / "new")
+        (tmp_path / "build").symlink_to(root / "build")
+        comparison_report.main(_v3_options(tmp_path, "data", "holdout", holdouts=HOLDOUTS[::-1]))
+    name = "comparison_v3_results.json"
+    assert (tmp_path / "out" / name).read_bytes() == (root / "out" / name).read_bytes()
+
+
+def test_the_v2_1_results_do_not_depend_on_the_order(trained, tmp_path):
+    """The same for v2.1, with two populations scored by its models."""
+    root, raw, processed, paths, _ = trained
+    setup = dataclasses.replace(SMALL_V2_1, holdout_seeds=(1001, 1002))
+    out = tmp_path / "out"
+    out.mkdir()
+    for path in paths["models_dir"].iterdir():
+        if "predictions_1" not in path.name and "scored" not in path.name:
+            shutil.copy(path, out)
+    (tmp_path / "new").mkdir()
+    (tmp_path / "new" / "seed_1001").symlink_to(root / "new" / f"seed_{NEW}")
+    _make_population(tmp_path / "new" / "seed_1002", seed=3)
+    options = {"models_dir": out, "frozen_path": paths["frozen_path"], "setup": setup}
+    comparison.score(tmp_path / "new", **options)
+
+    def results(seeds):
+        comparison_report.report(tmp_path / "new", **options, holdout_seeds=seeds, train_raw_dir=raw,
+                                 processed_dir=processed, n_resamples=5)
+        return (out / "comparison_v2_1_results.json").read_bytes()
+    assert results(None) == results((1002, 1001)) == results((1001, 1002))
 
 
 def test_only_one_run_at_a_time(v3, tmp_path, monkeypatch):
@@ -866,7 +1024,7 @@ comparison.main(["score", *{options!r}])
     done = subprocess.run([sys.executable, "-c", code], cwd=REPO_ROOT, capture_output=True,
                           env={**os.environ, "OMP_NUM_THREADS": "1"})
     assert done.returncode == -signal.SIGKILL, done.stderr.decode()
-    assert _nothing_was_scored(run)
+    assert [p.name for p in (run / "out").glob("*predictions_5*")] == ["comparison_v3_predictions_501.parquet"]
     comparison.main(["score", *options])
     assert len(list((run / "out").glob("*predictions_5*"))) == 2
 
