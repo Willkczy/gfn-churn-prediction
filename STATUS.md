@@ -6,8 +6,8 @@
 *Last updated: 2026-12-28*
 
 ## Now
-- **Milestone "next data version" (`v3`) is in steps 4 and 5** (the data part is reviewed, fixed and rechecked, and waits for the questions below; the
-  comparison code is fixed twice and rechecked, with one point left for the owner; no worker is running), on branch `feature/next-data-version`. The owner
+- **Milestone "next data version" (`v3`) is in steps 4 and 5** (the comparison code is done; the
+  data part is in its last fix round, for two decisions of the owner of 2026-12-28), on branch `feature/next-data-version`. The owner
   approved `tasks/next-data-version/spec.md` and `acceptance.md` on 2026-12-28. Nothing is built or trained yet. Decisions,
   worker models and running workers are in its `log.md`.
 - Everything through PR #16 is merged to `develop`. No tag since Phase 1; `main` still holds
@@ -39,8 +39,7 @@ again and new test users:
 How to continue: `agents/coordinator.md`, from the step named under "Now".
 
 ## Waiting for the owner
-0. **Next data version,** three questions in `tasks/next-data-version/log.md`, "Open for the owner": the version label in
-   `retraining.py`, whether a session ending exactly at the cutoff counts as ended, and finding G16 in the scoring code.
+0. **Next data version:** nothing now. Next: the seeds of the two test populations, after the models are frozen.
 1. **M10,** after the next data version: account, region, budget, batch or real-time (CHECKPOINT 5). Its text still says to deploy XGBoost v2, which
    the model comparison does not support.
 2. **Smaller:** nightly schedule for the training smoke test; `develop` → `main`; the tag `v0.4.0-phase4`.

@@ -3,7 +3,8 @@
 *Coordinator only. Reviewers do not read this file.*
 
 - Branch: `feature/next-data-version`, from `develop` at `0f72681`
-- Approval commit of spec and acceptance criteria: `22ec577` (2026-12-28)
+- Approval commit of spec and acceptance criteria: `22ec577` (2026-12-28). Changed once by the owner: `440bc92` (2026-12-28, F4).
+  **Compare with `440bc92` to check that the criteria are unchanged**
 - Commit of the accepted acceptance tests (step 2): `3d50b0c` (accepted on 2026-12-28)
 - Checksums of `data/raw`, `data/processed` and `models` before the milestone, for C12: `scratch/v3_checks/checksums_before.txt`
   in the primary checkout, 488 files, SHA-256 of the list `edb7427e…`
@@ -36,6 +37,9 @@ left out of that check in this milestone.
 | 2026-12-28 | Models | The same five models and the same recommendation rule, 20 seeds each, two new populations |
 | 2026-12-28 | Problems found on 2026-12-28 that were not in `STATUS.md` | Fix all three: events dated after a cancel, overlapping sessions, refunds without a date |
 | 2026-12-28 | `spec.md` and `acceptance.md` | Approved as written, with the commit and the start of the acceptance-test worker |
+| 2026-12-28 | F4: does a session that ends exactly at the cutoff count as ended? | No, only sessions that ended before it. Spec, C4 and its test change, before the real build and any training on it |
+| 2026-12-28 | Version label in `src/models/retraining.py` | Its own label, `v2.1-feature-fix`. Nothing else in the file changes |
+| 2026-12-28 | G16, open after both fix rounds of the comparison code | Accepted as a known gap. `src.dataset.validate` must pass on both populations directly before `score` |
 
 ## Tasks
 | # | Task | Agent | Dispatch | Result | Next step and why |
@@ -54,9 +58,11 @@ left out of that check in this milestone.
 | 9a | Recheck of review 5a, `workers/09-recheck-1-comparison.md`, at `7ed66f8` | the reviewer of 5a | `ctx_a90ba843fc0a` (task `task_3f1b42791f97`) | G2–G8 fixed, also in variations. G1 not fully (G12), and one new finding caused by the fix of G4 (G13) | Task 10, one list with 9b |
 | 9b | Recheck of review 5b, same brief, at `7ed66f8` | the reviewer of 5b | `ctx_020cdd188cc2` (task `task_5dcc57b283c1`) | All findings fixed or accepted, also in variations. The saved v2.1 files and the seed-7 trial build pass every new check. Three minor remainders caused by the fixes: G13 (found by both), G14, G15 | Task 10 |
 | 10 | **Fix round 2, the last one, of the comparison code** (step 5), `workers/10-fix-2-comparison.md`: G12–G15 | the implementer | `ctx_aaf0e1d21af4` (task `task_9c8b7e9bebeb`) | Succeeded, `0e3ece9`, `99e17cc`. G12–G15 fixed: the populations and a fingerprint of their data are written down before the first prediction, and each file is renamed into place. 504 uv tests pass, only the 3 Spark files skipped; 25 safeguards removed one at a time are all caught; the v2.1 report is byte-identical. Unasked: `score` checks the features before it writes the record, the report checks both raw folders first | Scope clean. The coordinator repeated the 125 comparison tests. Recheck in 11a and 11b |
-| 11a | Last recheck of review 5a, `workers/11-recheck-2-comparison.md`, at `99e17cc` | the reviewer of 5a | `ctx_cbe4f3dac360` (task `task_8bfa0cbb760d`) | G12 and G13 fixed, also in variations; correct runs recover after a stop at any rename. One new finding caused by the fix: G16 | **Owner decides about G16** |
-| 11b | Last recheck of review 5b, same brief, at `99e17cc` | the reviewer of 5b | `ctx_46ce4a08ca5c` (task `task_92d96dd50b8b`) | G13–G15 fixed; `train` and `score` finish with the same command after a stop at every moment tried, also by SIGKILL. One new finding, the same as G16, rated minor | **Both fix rounds are used up. Open in the comparison code: only G16, for the owner** |
+| 11a | Last recheck of review 5a, `workers/11-recheck-2-comparison.md`, at `99e17cc` | the reviewer of 5a | `ctx_cbe4f3dac360` (task `task_8bfa0cbb760d`) | G12 and G13 fixed, also in variations; correct runs recover after a stop at any rename. One new finding caused by the fix: G16 | G16: accepted by the owner |
+| 11b | Last recheck of review 5b, same brief, at `99e17cc` | the reviewer of 5b | `ctx_46ce4a08ca5c` (task `task_92d96dd50b8b`) | G13–G15 fixed; `train` and `score` finish with the same command after a stop at every moment tried, also by SIGKILL. One new finding, the same as G16, rated minor | **Both fix rounds are used up. Only G16 was open; accepted by the owner. Comparison code done** |
 | 12 | Corrections to the acceptance tests, `workers/12-acceptance-tests-2.md`: F2 and F7, on top of `99e17cc`. Without F4 | the author of the acceptance tests | `ctx_eeba909afd8c` (task `task_68127782d37a`) | Succeeded, `860507a` (F2), `8fad48c` (F7), on branch `Willkczy/v3-acceptance-tests-2`. The same weakness closed in the checks for C4, C6 and C8. The implementation passes: 513 uv tests, only the 3 Spark files skipped; 77 Spark tests, none skipped | **Accepted.** Only the four acceptance-test files changed, no criterion. The coordinator repeated 94 acceptance tests and the mistyped folder (exit 2). **The next change to the code goes on top of `8fad48c`** |
+| 13 | Acceptance tests for F4, `workers/13-acceptance-tests-3.md`, on top of `8fad48c` | the author of the acceptance tests | `ctx_935a00c2f89a` (task `task_a3f2ec02be91`) | running | The implementer merges the commit |
+| 14 | **Fix round 2, the last one, of the data part** (step 5), `workers/14-fix-2-data.md`: F4 and the label of F8, new trial build | the implementer | `ctx_be7b35ee9e29` (task `task_487a41a67b2e`) | running | Then recheck of F4 by both data reviewers |
 
 ### Questions of workers
 | Task | Question | Answer, and where it follows from |
@@ -79,10 +85,6 @@ left out of that check in this milestone.
 In the primary checkout, not in git: evidence of tasks 1 and 2 in `scratch/v3_checks/`, the trial build (seed 7, read only) in
 `scratch/v3_trial_seed7/`, its checksums in `scratch/v3_checks/trial_seed7.sha256`.
 
-### To do for the author of the acceptance tests
-F2 and F7 are done (task 12). Left:
-- F4, if the owner agrees: a session that ends exactly at the cutoff does not count.
-
 ### Commands for steps 6 and 7
 From the repository root, with `OMP_NUM_THREADS=1`. BUILD and HOLDOUT/seed_A, seed_B each have `raw/` and `processed/`.
 ```bash
@@ -103,14 +105,7 @@ name of the folder. And `src.dataset.validate` must pass on both populations dir
   `vs_baseline` features. The code divides raw values, so they stay in. Older than this milestone, not a change of `v3`.
 
 ### Open for the owner
-- `src/models/retraining.py` logs `DATA_VERSION` from `config.py`, which is now `v3`. If the saved results of the v2.1 retraining
-  simulation are logged again, they get the wrong version. The spec does not list the file. Proposed: allow this one label.
-- **F4, a gap in the approved spec.** It says that a session ending exactly at the cutoff counts as ended. Proposed: `end_time` <
-  cutoff instead of ≤, like the rule for refunds and payments. Then nothing that starts at or after the cutoff can change a
-  quality column. It concerns 19 sessions of the trial build. It changes the spec, the wording of C4 and one acceptance test,
-  before any result is known.
-- **G16, open after both fix rounds.** Proposed: accept it. The validator must pass on both populations directly before `score`,
-  and no wrong result is possible. Otherwise: one more, small fix with a recheck.
+Nothing. The next question is the two test seeds, after the freeze.
 
 ## Findings
 | # | Found by | Finding | Severity | Confirmed? | Fixed in |
@@ -118,11 +113,11 @@ name of the folder. And `src.dataset.validate` must pass on both populations dir
 | F1 | Review 1 | `validate.py:162`: the validator accepts two cancels of one user and a downgrade in the first half of the window | blocking | Yes. The trial build has no such case (C7 checks it); the gap is in the validator. Review 2 found the second cancel too (minor) | `9e9a992` |
 | F2 | Review 1 | `tests/test_v3_rules.py:231`: an event without a date passes C7 and the validator | important | Yes. The generator never makes one. The test file may only be changed by its author | `9e9a992` (validator), `860507a` (acceptance test) |
 | F3 | Review 1 | `generate_payments.py:77`: without any refund, `refund_date` is saved with type null instead of date | blocking | Yes, with a population of one user | `4966a3a` |
-| F4 | Reviews 1 and 2 | A session starting exactly at the cutoff cuts a running one to end exactly at the cutoff. That one then counts as ended, so its quality columns depend on the prediction window. The code follows the spec; the spec has the gap | important | Yes. One user of 50,000 in the trial build (U031986). C3 cannot see it, because it changes the tables after generation | **Owner decides**, see below |
+| F4 | Reviews 1 and 2 | A session starting exactly at the cutoff cuts a running one to end exactly at the cutoff. That one then counts as ended, so its quality columns depend on the prediction window. The code follows the spec; the spec has the gap | important | Yes. One user of 50,000 in the trial build (U031986). C3 cannot see it, because it changes the tables after generation | Owner agreed on 2026-12-28. Tasks 13 and 14 |
 | F5 | Review 1 | `configs/feature_spec.md` describes `vs_baseline`, the slope and `new_game_trial_rate` differently from the code | minor | Text confirmed; older than this change. Changing features is out of scope, so the text has to follow the code | `0e608e2` |
 | F6 | Review 1 | `configs/data_design.md:137` calls cancels a strong churn signal, but none is dated before the cutoff | minor | Yes, older than this change | `d70870b` |
 | F7 | Review 2 | `src/paths.py:19`: a mistyped `GFN_DATA_DIR` skips all `data` tests with exit 0 | minor | Yes, 56 skipped, exit 0 | `e2e5cb1`, `8fad48c` (acceptance tests) |
-| F8 | Review 2 | `DATA_VERSION = "v3"` would label v2.1 results of `comparison.py` and `retraining.py` as v3 | minor | Yes, known before | `comparison.py`: `a49c9ae`. `retraining.py`: **owner decides**, see above |
+| F8 | Review 2 | `DATA_VERSION = "v3"` would label v2.1 results of `comparison.py` and `retraining.py` as v3 | minor | Yes, known before | `a49c9ae` (`comparison.py`). `retraining.py`: owner agreed on 2026-12-28, task 14 |
 | F9 | Review 2 | The churn band test covers R1b only, R1a has no test | minor | Rejected as a defect: R1a is a result, measured in step 6. The pipeline prints it | – |
 | F10 | Review 2 | `AGENTS.md` says 29 checks (now 32) and lists payments without `refund_date` | minor | Yes | with the write-up, step 9 |
 | G1 | Reviews 5a and 5b | `comparison.py:439`: populations are not compared with the training build or with each other. Pointed at the build, both are scored, its test users included | blocking | Yes. Needs a wrong path, but then the result is wrong without a warning | `33af59c` |
@@ -140,7 +135,7 @@ name of the folder. And `src.dataset.validate` must pass on both populations dir
 | G13 | Rechecks 9a and 9b | `comparison.py:532, 557`: after an interruption while the scores are moved, a second try may use **another** second population, and the first scores are thrown away | blocking | Yes, by the script's output and the code. Caused by the fix of G4. It breaks "scored once" | `0e3ece9` |
 | G14 | Recheck 9b | `comparison.py:302`: a run stopped after the last move is complete, but `score` refuses it and `train` trains again | minor | Yes, repeated by the coordinator | `0e3ece9` |
 | G15 | Recheck 9b | `comparison.py:464`: `--holdout-seeds 1002 1001` rewrites the saved v2.1 results in another order | minor | Yes, repeated by the coordinator | `0e3ece9` |
-| G16 | Rechecks 11a and 11b | `comparison.py:612–618`: the columns of the weekly table are not checked before the populations are written down. With week 1 missing in the second population, the first is scored, the second fails, and the repaired file is refused as other data. The run cannot be finished | important | Yes, by the script's output and the code. No wrong result, it stops with an error. `src.dataset.validate` finds the missing week (4 of 32 checks fail; tried by the coordinator). It does not find week numbers stored as float, but that case can be repaired | **Owner decides**: both fix rounds are used up |
+| G16 | Rechecks 11a and 11b | `comparison.py:612–618`: the columns of the weekly table are not checked before the populations are written down. With week 1 missing in the second population, the first is scored, the second fails, and the repaired file is refused as other data. The run cannot be finished | important | Yes, by the script's output and the code. No wrong result, it stops with an error. `src.dataset.validate` finds the missing week (4 of 32 checks fail; tried by the coordinator). It does not find week numbers stored as float, but that case can be repaired | Accepted by the owner on 2026-12-28, with the validator directly before `score` |
 
 ## Freeze
 - Commit: `<hash>`; model checksums: `<file>`
