@@ -1,7 +1,8 @@
 # Next data version (`v3`): acceptance criteria
 
-*Approved by the owner on 2026-12-28. Not changed after that; the approval commit is in `log.md`. A miss is recorded as a
-miss.*
+*Approved by the owner on 2026-12-28; the approval commit is in `log.md`. Changed once since then, by the owner on
+2026-12-28, before the real data was built or any model was trained on it: in C4, a session that ends exactly at the cutoff no
+longer counts as ended. A miss is recorded as a miss.*
 
 `<build>` is a folder with `raw/` and `processed/`. In steps 3–5 it is the trial build (50,000 users, generator seed 7), in step 6 the
 real one (seed 42). C1–C8 must hold on both.
@@ -12,7 +13,7 @@ real one (seed 42). C1–C8 must hold on both.
 | C1 | Lint and unit tests | `uv run ruff check src/ tests/ && GFN_DATA_DIR=<build> OMP_NUM_THREADS=1 uv run pytest -q -rs` | Pass. The `data` tests run on `<build>` and are not skipped; only the Spark tests are. The churn band test counts under R1, not here |
 | C2 | The dataset is valid | `uv run python -m src.dataset.validate --raw-dir <build>/raw --processed-dir <build>/processed` | All checks pass, the new ones of the spec included |
 | C3 | Nothing after the cutoff reaches the features | In **every** raw event table (sessions, payments, subscription events): change, add and remove rows dated on or after the cutoff, the cutoff day itself included. In sessions that run across the cutoff: change every value that is known only when the session ends (`exit_type`, `disconnect_count`, `total_frame_drops`, `input_lag_ms`, `packet_loss_rate` and all `avg_…` columns), and the end time to another one after the cutoff. In payments made before the cutoff and refunded on or after it: change `refund_date` to another date on or after the cutoff, and `status` to `success` with no `refund_date`. Keep the start time, the IDs and everything else known at the cutoff. Build the features again | Bit for bit the same. The data used has at least 100 running sessions and 20 such refunds |
-| C4 | Quality columns come from ended sessions only | Compute the eight columns again from `<build>/raw` without the project's feature code | Equal for all users and weeks (tolerance 1e-9); null exactly where no session of that week ended by the cutoff |
+| C4 | Quality columns come from ended sessions only | Compute the eight columns again from `<build>/raw` without the project's feature code | Equal for all users and weeks (tolerance 1e-9); null exactly where no session of that week ended before the cutoff |
 | C5 | The right users are predicted | Count again from `<build>/raw`: users with a session starting from 2024-02-12 to before 2024-02-26 | Exactly the users in the XGBoost files and in the LSTM files, each in one split |
 | C6 | Sessions of a user are in order | From `<build>/raw`: (a) no session starts before the previous one ended; (b) starts at least 5 minutes apart; (c) `session_id` order = time order; (d) for hardcore, regular and casual users, each persona on its own: mean time from the start of a session with exit type crash or disconnect to the start of the user's next session, divided by the same for sessions with a normal exit | (a)–(c) no exception; (d) above 1.20 for each of the three. Measured on v2: 1.02, 1.06, 1.10. With the skip applied in time order to the v2 sessions (an approximation of the new rule): 1.38, 1.42, 1.44 |
 | C7 | Subscription events are possible | From `<build>/raw`, in the order (`event_date`, `event_id`) | Every rule of the spec's section "Subscription events" holds for every user |

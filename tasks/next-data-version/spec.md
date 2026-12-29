@@ -47,6 +47,8 @@ the sessions and the predicted users are different.
 | AUC band as for v2, 0.85–0.93, no tuning of the difficulty | owner | 2026-12-28 |
 | Same five models, same rule, 20 seeds, two new populations | owner | 2026-12-28 |
 | Also fix events after a cancel, overlapping sessions and refund dates | owner | 2026-12-28 |
+| A session counts as ended only if it ended before the cutoff, not exactly at it | owner | 2026-12-28 |
+| `src/models/retraining.py` gets its own label `v2.1-feature-fix`, nothing else in that file changes | owner | 2026-12-28 |
 
 ## Details that change the result
 
@@ -87,8 +89,9 @@ With seed 42 the hot weeks (8 and 9) and the decay profiles stay as in v2; all s
 
 ### Features (`src/feature_engineering/`)
 - **Quality columns:** `avg_latency`, `avg_fps`, `frame_drop_rate`, `disconnect_rate`, `avg_bitrate`, `avg_jitter`,
-  `packet_loss_avg`, `crash_exit_ratio` use only sessions with `end_time` ≤ cutoff (the end of the observation window,
-  2024-02-26 00:00 by default). A session that ends exactly at the cutoff counts. All other features keep using the running
+  `packet_loss_avg`, `crash_exit_ratio` use only sessions with `end_time` < cutoff (the end of the observation window,
+  2024-02-26 00:00 by default). A session that ends exactly at the cutoff does not count, because a session that starts at the
+  cutoff may have ended it (changed by the owner on 2026-12-28, before it was ≤). All other features keep using the running
   sessions with their minutes before the cutoff.
 - A user-week with sessions but no ended one has **null** in these eight columns, like a week without sessions. The
   existing handling of nulls in the XGBoost and LSTM formats stays.
