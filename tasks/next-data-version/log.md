@@ -5,7 +5,8 @@
 - Branch: `feature/next-data-version`, from `develop` at `0f72681`
 - Approval commit of spec and acceptance criteria: `22ec577` (2026-12-28). Changed once by the owner: `440bc92` (2026-12-28, F4).
   **Compare with `440bc92` to check that the criteria are unchanged**
-- Commit of the accepted acceptance tests (step 2): `3d50b0c` (accepted on 2026-12-28)
+- Commit of the accepted acceptance tests (step 2): `3d50b0c` (accepted on 2026-12-28), corrected in `860507a`, `8fad48c` (F2, F7)
+  and `ac419a8` (F4). **Compare with `ac419a8`**
 - Checksums of `data/raw`, `data/processed` and `models` before the milestone, for C12: `scratch/v3_checks/checksums_before.txt`
   in the primary checkout, 488 files, SHA-256 of the list `edb7427e…`
 - Orca Run: `run_5d7fdbc5daf7`
@@ -61,7 +62,7 @@ left out of that check in this milestone.
 | 11a | Last recheck of review 5a, `workers/11-recheck-2-comparison.md`, at `99e17cc` | the reviewer of 5a | `ctx_cbe4f3dac360` (task `task_8bfa0cbb760d`) | G12 and G13 fixed, also in variations; correct runs recover after a stop at any rename. One new finding caused by the fix: G16 | G16: accepted by the owner |
 | 11b | Last recheck of review 5b, same brief, at `99e17cc` | the reviewer of 5b | `ctx_46ce4a08ca5c` (task `task_92d96dd50b8b`) | G13–G15 fixed; `train` and `score` finish with the same command after a stop at every moment tried, also by SIGKILL. One new finding, the same as G16, rated minor | **Both fix rounds are used up. Only G16 was open; accepted by the owner. Comparison code done** |
 | 12 | Corrections to the acceptance tests, `workers/12-acceptance-tests-2.md`: F2 and F7, on top of `99e17cc`. Without F4 | the author of the acceptance tests | `ctx_eeba909afd8c` (task `task_68127782d37a`) | Succeeded, `860507a` (F2), `8fad48c` (F7), on branch `Willkczy/v3-acceptance-tests-2`. The same weakness closed in the checks for C4, C6 and C8. The implementation passes: 513 uv tests, only the 3 Spark files skipped; 77 Spark tests, none skipped | **Accepted.** Only the four acceptance-test files changed, no criterion. The coordinator repeated 94 acceptance tests and the mistyped folder (exit 2). **The next change to the code goes on top of `8fad48c`** |
-| 13 | Acceptance tests for F4, `workers/13-acceptance-tests-3.md`, on top of `8fad48c` | the author of the acceptance tests | `ctx_935a00c2f89a` (task `task_a3f2ec02be91`) | running | The implementer merges the commit |
+| 13 | Acceptance tests for F4, `workers/13-acceptance-tests-3.md`, on top of `8fad48c` | the author of the acceptance tests | `ctx_935a00c2f89a` (task `task_a3f2ec02be91`) | Succeeded, `ac419a8`. On the code of `8fad48c`, 3 Spark tests and C4 fail by assertion; C4 in 19 user-weeks, exactly the 19 sessions that end at the cutoff. With `<` in a copy of the feature code they pass | **Accepted.** Two acceptance-test files changed. Noted by the author: C3 as written covers only sessions running *across* the cutoff; one that ends exactly at it is covered by C4 and a new test by hand. C3 stays as approved |
 | 14 | **Fix round 2, the last one, of the data part** (step 5), `workers/14-fix-2-data.md`: F4 and the label of F8, new trial build | the implementer | `ctx_be7b35ee9e29` (task `task_487a41a67b2e`) | running | Then recheck of F4 by both data reviewers |
 
 ### Questions of workers
