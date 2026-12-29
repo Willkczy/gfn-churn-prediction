@@ -1,4 +1,5 @@
-"""Invariant checks against the real generated dataset under data/processed/.
+"""Invariant checks against the real generated dataset under data/processed/, or under the folder in
+the environment variable GFN_DATA_DIR (src/paths.py).
 
 Skipped automatically when that directory (or its expected files) is absent,
 e.g. in CI where data is never generated.
@@ -30,7 +31,7 @@ def test_churn_rate_within_expected_band():
         rates.append(df["churn"].mean())
 
     for rate in rates:
-        assert 0.13 <= rate <= 0.18, f"churn rate {rate:.1%} outside the 13-18% v2 band"
+        assert 0.12 <= rate <= 0.18, f"churn rate {rate:.1%} outside the 12-18% v3 band (R1b)"
 
 
 @skip_if_no_data

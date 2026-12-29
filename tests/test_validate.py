@@ -26,17 +26,21 @@ PERSONAS = {
     "casual": ([2, 2, 2, 2], 2),
     "about_to_churn": ([5, 4, 3, 1], 2),
 }
-QUALITY_AND_GAME_COLS = [
+QUALITY_COLS = [
     "avg_latency", "avg_fps", "frame_drop_rate", "disconnect_rate", "avg_bitrate",
-    "avg_jitter", "packet_loss_avg", "crash_exit_ratio", "unique_games_played",
-    "top_game_concentration", "genre_entropy",
+    "avg_jitter", "packet_loss_avg", "crash_exit_ratio",
 ]
+GAME_COLS = ["unique_games_played", "top_game_concentration", "genre_entropy"]
+STOPPED = "stopped_casual_0"  # no session in the two weeks before the cutoff: not predicted
+STILL_RUNNING = "val_about_to_churn_0"  # the only session of week 4 runs past the cutoff
 
 
 def _user_weeks(user_id: str, persona: str) -> list[dict]:
     sessions = list(PERSONAS[persona][0])
     if user_id == "train_casual_0":
         sessions[1] = 0  # one zero-session week, so the null checks have a real case
+    if user_id == STOPPED:
+        sessions[2:] = [0, 0]
     rows = []
     for week, n in enumerate(sessions, start=1):
         row = {"user_id": user_id, "week_num": week}
@@ -59,9 +63,55 @@ def _user_weeks(user_id: str, persona: str) -> list[dict]:
         if week == 1:
             row |= {"session_count_wow_change": np.nan, "playtime_wow_change": np.nan}
         if n == 0:
-            row |= dict.fromkeys(QUALITY_AND_GAME_COLS, np.nan)
+            row |= dict.fromkeys(QUALITY_COLS + GAME_COLS, np.nan)
+        if user_id == STILL_RUNNING and week == 4:
+            row |= dict.fromkeys(QUALITY_COLS, np.nan)
         rows.append(row)
     return rows
+
+
+def _raw_sessions(weekly: pd.DataFrame, playing: pd.Series) -> pd.DataFrame:
+    """As many sessions as `weekly` says, and one a day in weeks 9-10 for the users in `playing`."""
+    starts = [
+        (row.user_id, pd.Timestamp("2024-01-29") + pd.Timedelta(weeks=row.week_num - 1, hours=11 * i))
+        for row in weekly.itertuples()
+        for i in range(row.weekly_session_count)
+    ]
+    # Every day of the prediction window, 2024-02-26 to 03-10.
+    starts += [(u, day) for u in playing for day in pd.date_range("2024-02-26 20:00", periods=14)]
+    sessions = pd.DataFrame(starts, columns=["user_id", "start_time"])
+    sessions["end_time"] = sessions["start_time"] + pd.Timedelta(hours=1)
+    last = sessions.index[sessions["user_id"] == STILL_RUNNING].max()
+    sessions.loc[last, ["start_time", "end_time"]] = [
+        pd.Timestamp("2024-02-25 23:00"), pd.Timestamp("2024-02-26 02:00")
+    ]
+    return sessions
+
+
+def _raw_events(users: pd.DataFrame) -> pd.DataFrame:
+    """The longest possible history for the first user, a renewal for the second."""
+    first, second = users["user_id"].iloc[:2]
+    return pd.DataFrame(
+        [
+            ("SE000001", first, "2024-02-15", "renew", "priority", "priority"),
+            ("SE000002", first, "2024-02-15", "upgrade", "priority", "ultimate"),
+            ("SE000003", first, "2024-02-16", "downgrade", "ultimate", "free"),
+            ("SE000004", first, "2024-02-27", "cancel", "free", None),
+            ("SE000005", second, "2024-01-05", "renew", "priority", "priority"),
+        ],
+        columns=["event_id", "user_id", "event_date", "event_type", "from_tier", "to_tier"],
+    )
+
+
+def _raw_payments(users: pd.DataFrame) -> pd.DataFrame:
+    return pd.DataFrame(
+        {
+            "user_id": users["user_id"].iloc[:4],
+            "payment_date": pd.Timestamp("2024-02-20"),
+            "status": ["success", "failed", "refunded", "refunded"],
+            "refund_date": pd.to_datetime([None, None, "2024-02-21", "2024-03-05"]),
+        }
+    )
 
 
 @pytest.fixture
@@ -73,18 +123,14 @@ def data() -> Datasets:
             for persona, (_, n_users) in PERSONAS.items()
             for i in range(n_users)
         ]
-    )
+        + [{"user_id": STOPPED, "persona": "casual"}]
+    ).assign(subscription_tier="priority")
     weekly = pd.DataFrame(
         [row for u in users.itertuples() for row in _user_weeks(u.user_id, u.persona)]
     )
     labels = users[["user_id"]].assign(churn=(users["persona"] == "about_to_churn").astype(int))
     xgb = aggregate_xgboost(weekly, labels)
     X, y, ids, names = reshape_lstm(weekly, labels)
-    # Everybody except the churners plays on each day of the prediction window, 2024-02-26 to 03-10.
-    sessions = pd.MultiIndex.from_product(
-        [users.loc[labels["churn"] == 0, "user_id"], pd.date_range("2024-02-26 20:00", periods=14)],
-        names=["user_id", "start_time"],
-    ).to_frame(index=False)
     in_split = {s: np.array([u.startswith(s) for u in ids]) for s in SPLITS}
     return Datasets(
         users=users,
@@ -94,7 +140,9 @@ def data() -> Datasets:
             s: {"X": X[m], "y": y[m], "user_ids": ids[m], "feature_names": np.array(names)}
             for s, m in in_split.items()
         },
-        sessions=sessions,
+        sessions=_raw_sessions(weekly, users.loc[labels["churn"] == 0, "user_id"]),
+        events=_raw_events(users),
+        payments=_raw_payments(users),
     )
 
 
@@ -168,7 +216,26 @@ def _churners_stay_active(d):
     d.xgb["train"]["weekly_session_count_last"] = 6
 
 
+def _overlap_two_sessions(d):
+    d.sessions.loc[0, "end_time"] = d.sessions.loc[1, "start_time"] + pd.Timedelta(minutes=1)
+
+
+def _set_event(event_id, column, value):
+    def breaks(d):
+        d.events.loc[d.events["event_id"] == event_id, column] = value
+    return breaks
+
+
+def _set_payment(status, column, value):
+    def breaks(d):
+        d.payments.loc[d.payments["status"] == status, column] = value
+    return breaks
+
+
 BREAKAGES = {
+    "raw_sessions_do_not_overlap": _overlap_two_sessions,
+    "raw_subscription_events_in_possible_order": _set_event("SE000003", "from_tier", "priority"),
+    "raw_refund_dates_match_status": _set_payment("refunded", "refund_date", pd.NaT),
     "weekly_covers_all_users": lambda d: d.weekly.drop(index=0, inplace=True),
     "weekly_has_no_duplicates": _add_duplicate_week,
     "weekly_weeks_are_uniform": _add_duplicate_week,
@@ -225,6 +292,70 @@ def test_broken_data_is_reported(data, name):
     assert name in run_checks(data)
 
 
+@pytest.mark.parametrize(
+    "event_id, column, value, reason",
+    [
+        ("SE000005", "from_tier", "free", "do not start from the tier before them"),
+        ("SE000005", "to_tier", "free", "renewals that change the tier"),
+        ("SE000004", "event_date", "2024-02-16", "on or after the day of a cancel"),
+        ("SE000004", "event_date", "2024-02-01", "on or after the day of a cancel"),
+        ("SE000003", "event_date", "2024-02-15", "not later than the upgrade"),
+        ("SE000001", "event_id", "SE000009", "renewals after another event of the same day"),
+    ],
+)
+def test_each_rule_for_subscription_events(data, event_id, column, value, reason):
+    _set_event(event_id, column, value)(data)
+    assert reason in run_checks(data)["raw_subscription_events_in_possible_order"]
+
+
+@pytest.mark.parametrize(
+    "status, value, reason",
+    [
+        ("success", pd.Timestamp("2024-02-22"), "does not match the status"),
+        ("refunded", pd.Timestamp("2024-02-20"), "not 1 to 14 days"),
+        ("refunded", pd.Timestamp("2024-03-06"), "not 1 to 14 days"),
+    ],
+)
+def test_each_rule_for_refund_dates(data, status, value, reason):
+    _set_payment(status, "refund_date", value)(data)
+    assert reason in run_checks(data)["raw_refund_dates_match_status"]
+
+
+def test_payments_from_before_v3_fail_the_check_and_do_not_crash(data):
+    old = dataclasses.replace(data, payments=data.payments.drop(columns="refund_date"))
+    failures = run_checks(old)
+    assert failures == {"raw_refund_dates_match_status": "payments has no column refund_date"}
+
+
+def test_a_session_ending_exactly_at_the_cutoff_has_ended(data):
+    """Then the week has a value, so the nulls of the fixture are wrong."""
+    running = data.sessions["user_id"] == STILL_RUNNING
+    last = data.sessions.index[running].max()
+    data.sessions.loc[last, "end_time"] = pd.Timestamp("2024-02-26 00:00")
+    assert set(run_checks(data)) == {"weekly_streaming_nulls_match_inactive_weeks"}
+
+
+@pytest.mark.parametrize("start, predicted", [("2024-02-12 00:00", True), ("2024-02-11 22:00", False)])
+def test_predicted_users_are_counted_from_the_raw_sessions(data, start, predicted):
+    """STOPPED gets one more session. If it makes them a predicted user, they are missing."""
+    session = {"user_id": STOPPED, "start_time": pd.Timestamp(start)}
+    session["end_time"] = session["start_time"] + pd.Timedelta(minutes=30)
+    sessions = pd.concat([data.sessions, pd.DataFrame([session])], ignore_index=True)
+    failures = set(run_checks(dataclasses.replace(data, sessions=sessions)))
+    assert ("splits_disjoint_and_exhaustive" in failures) == predicted
+    assert ("splits_have_all_rows" in failures) == predicted
+
+
+def test_a_user_who_is_not_predicted_must_not_be_in_a_split(data):
+    """Same number of rows, so only the comparison of the users finds it."""
+    ids = data.lstm["train"]["user_ids"]
+    data.xgb["train"].rename(index={ids[0]: STOPPED}, inplace=True)
+    data.lstm["train"]["user_ids"] = np.where(ids == ids[0], STOPPED, ids)
+    failures = run_checks(data)
+    assert "splits_have_all_rows" not in failures
+    assert "1 users without a session" in failures["splits_disjoint_and_exhaustive"]
+
+
 def test_only_the_raw_sessions_reveal_two_swapped_labels(data):
     _swap_two_labels_in_both_formats(data)
     assert set(run_checks(data)) == {"labels_match_raw_sessions"}
@@ -277,6 +408,8 @@ def folders(data, tmp_path):
     processed.mkdir()
     data.users.to_parquet(raw / "users.parquet")
     data.sessions.to_parquet(raw / "session_logs.parquet")
+    data.events.to_parquet(raw / "subscription_events.parquet")
+    data.payments.to_parquet(raw / "payments.parquet")
     data.weekly.to_parquet(processed / "weekly_features.parquet")
     for s in SPLITS:
         data.xgb[s].to_parquet(processed / f"xgboost_{s}.parquet")
