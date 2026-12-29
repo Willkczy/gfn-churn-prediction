@@ -12,9 +12,9 @@
   - The two populations recommend different models (LSTM and XGBoost), so none is picked. In PR-AUC, the LSTM and XGBoost on weekly
     values are not separated.
   - Results: `docs/model_comparison_v3.md`. Criteria, decisions and history: `tasks/next-data-version/`.
-- **Where the data is,** on the owner's Mac and not in git: `v3` in `scratch/v3/`, the two used-up test populations in
-  `scratch/v3_holdout/`, the models and scores in `models/comparison_v3_*`. `data/raw/` and `data/processed/` still hold `v2` and
-  `v2.1`, so the `data` tests need `GFN_DATA_DIR=scratch/v3`. The saved Phase 4 models (`models/xgboost_v2*`, `lstm_v1*`) belong to `v2`.
+- **Where the data is,** on the owner's Mac and not in git: `v3` in `data/raw/` and `data/processed/`
+  since 2026-12-29 (read-only original in `scratch/v3/`), the data before it (raw `v2`, processed `v2.1`) in `scratch/v2.1/`, the two
+  used-up test populations in `scratch/v3_holdout/`, the models and scores in `models/comparison_v3_*`. The saved Phase 4 models (`models/xgboost_v2*`, `lstm_v1*`) belong to `v2`.
 - Everything through PR #18 is merged to `develop`. No tag since Phase 1; `main` still holds only the initial project structure.
 - **Worktrees:** all of the milestone are removed, their branches are kept. Small files that existed only there are in
   `scratch/v3_checks/leftovers/`. From now on the coordinator removes finished worktrees at fixed points (PR #18,
@@ -37,7 +37,6 @@ The owner decides what comes next; see below. Known and not fixed in `v3`:
 `vs_baseline` features; they do not.
 
 ## Waiting for the owner
-0. **`v3`:** does it replace the data in `data/raw/` and `data/processed/`, with the old data kept in another folder?
 1. **M10:** which model, now that no single one is recommended on `v3`; account, region, budget, batch or real-time (CHECKPOINT 5). Its text still says to deploy XGBoost v2, which
    the model comparison does not support.
 2. **Smaller:** nightly schedule for the training smoke test; `develop` → `main`; the tag `v0.4.0-phase4`.

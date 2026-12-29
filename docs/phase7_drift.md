@@ -113,6 +113,9 @@ not seen. Nothing runs on a schedule and nothing sends an alert.
 
 ## Reproduce
 
+Since 2026-12-29 `data/` holds `v3`, and the feature and dataset code follows the rules of `v3`. For the numbers on this page, use a
+separate clone at commit `0f72681` and copy `scratch/v2.1/raw/` and `scratch/v2.1/processed/` into its `data/`. This was not tried.
+
 ```bash
 # In the Spark environment, for each window: 6, 7 and 11 (about 1-2 minutes each)
 python -m src.feature_engineering.pipeline --input-dir data/raw --output-path WINDOWS/obs11x2/weekly_features.parquet \

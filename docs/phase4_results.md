@@ -150,11 +150,11 @@ print(w, threshold, check_criterion(ensemble, xgboost), sep="\n")
 EOF
 ```
 
-**Do not run the Phase 4 notebooks on the current data.** `data/processed/` holds v2.1 since 2026-12-26, and these results
+**Do not run the Phase 4 notebooks on the current data.** `data/` holds `v3` since 2026-12-29, and these results
 belong to v2. `phase4_ensemble.ipynb` trains XGBoost again and stops because the scores differ from the saved ones.
 `phase4_xgboost.ipynb` and `phase4_lstm.ipynb` would overwrite the saved v2 models.
 
-To run them as they were, use a separate clone at commit `81f4435`: copy `data/raw/` (unchanged since v2) into it, build the
+To run them as they were, use a separate clone at commit `81f4435`: copy the raw data of v2 (`scratch/v2.1/raw/`) into its `data/raw/`, build the
 weekly features in the Spark container, then run `src.dataset.pipeline` and the three notebooks. This was not tried again
 for this page, and on another machine the check for identical scores in `phase4_ensemble.ipynb` can fail.
 Details are in `notebooks/phase4_ensemble.ipynb`; the MLflow run is `ensemble_v1`.
