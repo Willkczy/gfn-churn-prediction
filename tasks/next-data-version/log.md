@@ -4,7 +4,9 @@
 
 - Branch: `feature/next-data-version`, from `develop` at `0f72681`
 - Approval commit of spec and acceptance criteria: `22ec577` (2026-12-28)
-- Commit of the accepted acceptance tests (step 2): `<hash>`
+- Commit of the accepted acceptance tests (step 2): `3d50b0c` (accepted on 2026-12-28)
+- Checksums of `data/raw`, `data/processed` and `models` before the milestone, for C12: `scratch/v3_checks/checksums_before.txt`
+  in the primary checkout, 488 files, SHA-256 of the list `edb7427e…`
 - Orca Run: `run_5d7fdbc5daf7`
 
 ## Models of the workers
@@ -38,7 +40,14 @@ left out of that check in this milestone.
 ## Tasks
 | # | Task | Agent | Dispatch | Result | Next step and why |
 |---|---|---|---|---|---|
-| 1 | Acceptance tests (step 2), `workers/01-acceptance-tests.md`, worktree `v3-acceptance-tests`, from `496e04b` | claude, `claude-opus-5-6`, high | `ctx_0696e3aff616` (task `task_cf2c0ac07b64`) | running since 2026-12-28 | |
+| 1 | Acceptance tests (step 2), `workers/01-acceptance-tests.md`, worktree `v3-acceptance-tests`, from `496e04b` | claude, `claude-opus-5-6`, high | `ctx_0696e3aff616` (task `task_cf2c0ac07b64`) | Succeeded, `3d50b0c`. 45 uv and 26 Spark tests fail on the current code, all by assertion and all in the new files; the old 261 + 10 pass. A throwaway implementation passes; 21 of 22 planted bugs are caught | Accepted. Scope clean, criteria unchanged. Next: implementation of data and features |
+
+### Notes on the acceptance tests
+- The missed planted bug (5 minutes between starts not checked across a week boundary) is too rare in a small population. Only
+  C6 (b) on a build of 50,000 users can show it, so it has to run on the trial build.
+- C8 (45–55%) is meant for 50,000 users. A build of 2,000 has about 160 such users and can miss it by chance (56% once).
+- C6 (d): a correct generator gives about 1.32–1.37 according to the test author, less than the approximation in `acceptance.md`.
+  The threshold of 1.20 stays.
 
 ## Findings
 | # | Found by | Finding | Severity | Confirmed? | Fixed in |
