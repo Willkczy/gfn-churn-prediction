@@ -88,8 +88,8 @@ Not part of the rule. Each cell: 7778 / 8773.
 - **ROC-AUC of A,** the measure of R2: ranges 0.926–0.935 and 0.932–0.940.
 - **C is ahead of B in ROC-AUC,** by +0.0087 (+0.0044 to +0.0134) and +0.0043 (+0.0013 to +0.0076). In recall and calibrated
   Brier every range includes 0.
-- **The score without a model** has PR-AUC 0.329 and 0.330, far below every model.
-- Raw scores are not probabilities: B's are worse than giving everybody the train churn rate (0.127 / 0.128).
+- **Without a model:** PR-AUC 0.329 and 0.330, far below every model.
+- B's raw scores are worse than giving everybody the train churn rate (0.127 / 0.128).
 
 ### Inside `about_to_churn`
 
@@ -139,7 +139,7 @@ owner's Mac and not in git. Set `OMP_NUM_THREADS=1`.
 uv run python -m src.evaluation.comparison_report --comparison v3 --data-dir scratch/v3 \
   --holdout-dir scratch/v3_holdout --holdout-seeds 7778 8773
 
-# The data again, in a new folder. Seed 42 is v3, the others are the populations
+# The data again, in a new folder. Seed 42 is v3
 for s in 42 7778 8773; do
   B=scratch/repeat_data/seed_$s
   uv run python -m src.data_generation.run_all --scale small --seed $s --output-dir $B/raw
