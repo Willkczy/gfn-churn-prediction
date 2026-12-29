@@ -42,6 +42,7 @@ left out of that check in this milestone.
 | 2026-12-28 | Version label in `src/models/retraining.py` | Its own label, `v2.1-feature-fix`. Nothing else in the file changes |
 | 2026-12-28 | G16, open after both fix rounds of the comparison code | Accepted as a known gap. `src.dataset.validate` must pass on both populations directly before `score` |
 | 2026-12-29 | The seeds of the two test populations, asked after the freeze | "just choose for me". The coordinator did not pick them by hand but by a rule, see "Test seeds": **8773 and 7778** |
+| 2026-12-29 | R2 missed: is `v3` used all the same? | **Yes, with the miss recorded.** The miss is waived, which is not a pass. Start the write-up |
 
 ## Tasks
 | # | Task | Agent | Dispatch | Result | Next step and why |
@@ -122,7 +123,8 @@ name of the folder. And `src.dataset.validate` must pass on both populations dir
   `vs_baseline` features. The code divides raw values, so they stay in. Older than this milestone, not a change of `v3`.
 
 ### Open for the owner
-- **R2 is missed.** Is `v3` used all the same, with the miss recorded (a waiver is not a pass)?
+Nothing now. With the PR: the merge, the changes to "Never claim" in `AGENTS.md`, and whether `v3` replaces the data in `data/raw/` and
+`data/processed/` (`v2.1` would be kept in another folder).
 
 ### Results of the one scoring, 2026-12-29
 `models/comparison_v3_results.json`, SHA-256 `545a6a98…`, 10,000 resamples. Recomputed by another model with own code (task 18): equal.

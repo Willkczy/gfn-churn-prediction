@@ -9,7 +9,8 @@
 - **Milestone "next data version" (`v3`): scored once, R2 missed.** ROC-AUC of XGBoost 0.9311 and 0.9365 on the two new populations, band
   0.85–0.93. The two populations recommend different models (LSTM and XGBoost), so none is picked. LSTM and XGBoost on weekly
   values are not separated. R1 is met. Another model recomputed all numbers
-  with its own code: equal (step 8). The write-up (step 9) waits for the owner's decision below; no worker is running.
+  with its own code: equal (step 8). The owner decided on 2026-12-29 to use `v3` with
+  the miss recorded; a waiver is not a pass. The write-up (step 9) is running.
   Branch `feature/next-data-version`, not pushed. Dataset in `scratch/v3/`, populations in `scratch/v3_holdout/` (seeds 8773 and
   7778), models and results in `models/comparison_v3_*`, frozen choices in `docs/model_comparison_v3_frozen.json`. Criteria,
   decisions and results: `tasks/next-data-version/`.
@@ -42,7 +43,7 @@ again and new test users:
 How to continue: `agents/coordinator.md`, from the step named under "Now".
 
 ## Waiting for the owner
-0. **Next data version:** is `v3` used although its AUC band (R2) is missed? A waiver is not a pass.
+0. **Next data version:** nothing now. Next: the PR to `develop`.
 1. **M10,** after the next data version: account, region, budget, batch or real-time (CHECKPOINT 5). Its text still says to deploy XGBoost v2, which
    the model comparison does not support.
 2. **Smaller:** nightly schedule for the training smoke test; `develop` → `main`; the tag `v0.4.0-phase4`.
