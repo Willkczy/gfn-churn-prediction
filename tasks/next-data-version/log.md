@@ -51,7 +51,7 @@ left out of that check in this milestone.
 | 7a | Recheck of review 1 (F1, F2, F3, F5, F6), `workers/07-recheck-1-data.md`, at `d70870b` | the reviewer of 3a | `ctx_f98f5bc85df9` (task `task_ba32f6229048`) | F1, F3, F5, F6 and the validator part of F2 hold, also in variations. C7 in the acceptance tests still accepts an event without a date | Known; for the author of the acceptance tests, see below |
 | 7b | Recheck of review 2 (F1, F7), same brief, at `d70870b` | the reviewer of 3b | `ctx_80e020cb6f81` (task `task_1d01ea49655a`) | F1 and F7 fixed, also in variations. Rest of F7: the Spark acceptance tests also skip with exit 0 on a mistyped folder | For the author of the acceptance tests. **Data part: no confirmed finding open except these test changes and F4** |
 | 8 | **Fix round 1 of the comparison code** (step 5), `workers/08-fix-1-comparison.md`: G1–G10 | the implementer | `ctx_8650384f5b9f` (task `task_a6e9e41f4aa3`) | Succeeded, `33af59c`, `29d58ea`, `7ed66f8`. G1–G10 fixed. 467 uv tests pass, only the 3 Spark files skipped. Each of 17 safeguards removed makes a test fail; the v2.1 report is byte-identical to `a49c9ae` (500 resamples); at full size, wrong data is refused and nothing is scored. The commands stay the same | Scope clean. One permission prompt (`rm -rf` of the worker's own temporary folder) was denied by the coordinator with another way to do it. Recheck in 9a and 9b |
-| 9a | Recheck of review 5a, `workers/09-recheck-1-comparison.md`, at `7ed66f8` | the reviewer of 5a | `ctx_a90ba843fc0a` (task `task_3f1b42791f97`) | running | |
+| 9a | Recheck of review 5a, `workers/09-recheck-1-comparison.md`, at `7ed66f8` | the reviewer of 5a | `ctx_a90ba843fc0a` (task `task_3f1b42791f97`) | G2–G8 fixed, also in variations. G1 not fully (G12), and one new finding caused by the fix of G4 (G13) | Fix round 2, the last one, together with the result of 9b |
 | 9b | Recheck of review 5b, same brief, at `7ed66f8` | the reviewer of 5b | `ctx_020cdd188cc2` (task `task_5dcc57b283c1`) | running | |
 
 ### Questions of workers
@@ -131,6 +131,8 @@ name of the folder.
 | G9 | Review 5b | `test_comparison.py:530`: with the check for v3 data removed from `train` and `score`, all 58 tests pass | important | Yes, repeated by the coordinator | `33af59c` |
 | G10 | Review 5b | `test_comparison.py:467` cannot fail, `:427` repeats the function it checks | minor | By reading | `7ed66f8` |
 | G11 | Review 5b | "Once" holds for each output folder, so v3 can be scored again with `--output-dir` | important | Yes. Accepted as it is: the option exists to repeat a finished run, as for v2.1 | – |
+| G12 | Recheck 9a | `comparison.py:225`: the fingerprint depends on the number type. A copy of the build with the counts stored as float is scored as a new population | blocking | Yes, by the script's output. The pipeline never writes such a file. Coordinator: minor, but one line to fix | |
+| G13 | Recheck 9a | `comparison.py:532, 557`: after an interruption while the scores are moved, a second try may use **another** second population, and the first scores are thrown away | blocking | Yes, by the script's output and the code. Caused by the fix of G4. It breaks "scored once" | |
 
 ## Freeze
 - Commit: `<hash>`; model checksums: `<file>`
