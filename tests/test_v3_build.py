@@ -1,6 +1,7 @@
 """C4 to C8 of tasks/next-data-version/acceptance.md on a whole build: `raw/` and `processed/`.
 
-The folder comes from src/paths.py, so `GFN_DATA_DIR=<build>` checks that build. On v2.1 data these
+The folder comes from src/paths.py, so `GFN_DATA_DIR=<build>` checks that build, and it is an error if
+that build is not complete. Without the variable, missing data is skipped. On v2.1 data these
 tests fail, except the ones on rules that did not change. Everything expected is counted from the
 raw tables with the checks in tests/test_v3_rules.py.
 """
@@ -13,11 +14,11 @@ from src.paths import PROCESSED_DIR, RAW_DIR
 from tests.test_v3_rules import (
     EVENT_RULES,
     QUALITY,
-    SPLITS,
     STAYING,
     event_violations,
     ids_out_of_order,
     in_time_order,
+    missing_build_files,
     overlapping,
     predicted_users,
     quality_differences,
@@ -29,12 +30,7 @@ from tests.test_v3_rules import (
     wait_after_bad_session,
 )
 
-RAW = [RAW_DIR / f"{t}.parquet"
-       for t in ("users", "session_logs", "subscription_events", "payments")]
-PROCESSED = [PROCESSED_DIR / "weekly_features.parquet",
-             *(PROCESSED_DIR / f"xgboost_{s}.parquet" for s in SPLITS),
-             *(PROCESSED_DIR / f"lstm_{s}.npz" for s in SPLITS)]
-MISSING = [str(p) for p in RAW + PROCESSED if not p.exists()]
+MISSING = missing_build_files()
 
 pytestmark = [
     pytest.mark.data,

@@ -5,11 +5,18 @@ the matching check to report it.
 """
 
 import dataclasses
+import os
+import shutil
+import subprocess
+import sys
 
 import numpy as np
 import pandas as pd
+import pyarrow as pa
+import pyarrow.parquet as pq
 import pytest
 
+from src.data_generation.generate_payments import generate_payments
 from src.dataset.aggregation import (
     LAST_COLS,
     MEAN_COLS,
@@ -18,6 +25,7 @@ from src.dataset.aggregation import (
     reshape_lstm,
 )
 from src.dataset.validate import CHECKS, SPLITS, Datasets, main, run_checks
+from src.paths import REPO_ROOT
 
 # Sessions per week for weeks 1-4, and users of that persona in each split.
 PERSONAS = {
@@ -26,17 +34,21 @@ PERSONAS = {
     "casual": ([2, 2, 2, 2], 2),
     "about_to_churn": ([5, 4, 3, 1], 2),
 }
-QUALITY_AND_GAME_COLS = [
+QUALITY_COLS = [
     "avg_latency", "avg_fps", "frame_drop_rate", "disconnect_rate", "avg_bitrate",
-    "avg_jitter", "packet_loss_avg", "crash_exit_ratio", "unique_games_played",
-    "top_game_concentration", "genre_entropy",
+    "avg_jitter", "packet_loss_avg", "crash_exit_ratio",
 ]
+GAME_COLS = ["unique_games_played", "top_game_concentration", "genre_entropy"]
+STOPPED = "stopped_casual_0"  # no session in the two weeks before the cutoff: not predicted
+STILL_RUNNING = "val_about_to_churn_0"  # the only session of week 4 runs past the cutoff
 
 
 def _user_weeks(user_id: str, persona: str) -> list[dict]:
     sessions = list(PERSONAS[persona][0])
     if user_id == "train_casual_0":
         sessions[1] = 0  # one zero-session week, so the null checks have a real case
+    if user_id == STOPPED:
+        sessions[2:] = [0, 0]
     rows = []
     for week, n in enumerate(sessions, start=1):
         row = {"user_id": user_id, "week_num": week}
@@ -59,9 +71,55 @@ def _user_weeks(user_id: str, persona: str) -> list[dict]:
         if week == 1:
             row |= {"session_count_wow_change": np.nan, "playtime_wow_change": np.nan}
         if n == 0:
-            row |= dict.fromkeys(QUALITY_AND_GAME_COLS, np.nan)
+            row |= dict.fromkeys(QUALITY_COLS + GAME_COLS, np.nan)
+        if user_id == STILL_RUNNING and week == 4:
+            row |= dict.fromkeys(QUALITY_COLS, np.nan)
         rows.append(row)
     return rows
+
+
+def _raw_sessions(weekly: pd.DataFrame, playing: pd.Series) -> pd.DataFrame:
+    """As many sessions as `weekly` says, and one a day in weeks 9-10 for the users in `playing`."""
+    starts = [
+        (row.user_id, pd.Timestamp("2024-01-29") + pd.Timedelta(weeks=row.week_num - 1, hours=11 * i))
+        for row in weekly.itertuples()
+        for i in range(row.weekly_session_count)
+    ]
+    # Every day of the prediction window, 2024-02-26 to 03-10.
+    starts += [(u, day) for u in playing for day in pd.date_range("2024-02-26 20:00", periods=14)]
+    sessions = pd.DataFrame(starts, columns=["user_id", "start_time"])
+    sessions["end_time"] = sessions["start_time"] + pd.Timedelta(hours=1)
+    last = sessions.index[sessions["user_id"] == STILL_RUNNING].max()
+    sessions.loc[last, ["start_time", "end_time"]] = [
+        pd.Timestamp("2024-02-25 23:00"), pd.Timestamp("2024-02-26 02:00")
+    ]
+    return sessions
+
+
+def _raw_events(users: pd.DataFrame) -> pd.DataFrame:
+    """The longest possible history for the first user, a renewal for the second."""
+    first, second = users["user_id"].iloc[:2]
+    return pd.DataFrame(
+        [
+            ("SE000001", first, "2024-02-15", "renew", "priority", "priority"),
+            ("SE000002", first, "2024-02-15", "upgrade", "priority", "ultimate"),
+            ("SE000003", first, "2024-02-16", "downgrade", "ultimate", "free"),
+            ("SE000004", first, "2024-02-27", "cancel", "free", None),
+            ("SE000005", second, "2024-01-05", "renew", "priority", "priority"),
+        ],
+        columns=["event_id", "user_id", "event_date", "event_type", "from_tier", "to_tier"],
+    )
+
+
+def _raw_payments(users: pd.DataFrame) -> pd.DataFrame:
+    return pd.DataFrame(
+        {
+            "user_id": users["user_id"].iloc[:4],
+            "payment_date": pd.Timestamp("2024-02-20"),
+            "status": ["success", "failed", "refunded", "refunded"],
+            "refund_date": pd.to_datetime([None, None, "2024-02-21", "2024-03-05"]),
+        }
+    )
 
 
 @pytest.fixture
@@ -73,18 +131,14 @@ def data() -> Datasets:
             for persona, (_, n_users) in PERSONAS.items()
             for i in range(n_users)
         ]
-    )
+        + [{"user_id": STOPPED, "persona": "casual"}]
+    ).assign(subscription_tier="priority")
     weekly = pd.DataFrame(
         [row for u in users.itertuples() for row in _user_weeks(u.user_id, u.persona)]
     )
     labels = users[["user_id"]].assign(churn=(users["persona"] == "about_to_churn").astype(int))
     xgb = aggregate_xgboost(weekly, labels)
     X, y, ids, names = reshape_lstm(weekly, labels)
-    # Everybody except the churners plays on each day of the prediction window, 2024-02-26 to 03-10.
-    sessions = pd.MultiIndex.from_product(
-        [users.loc[labels["churn"] == 0, "user_id"], pd.date_range("2024-02-26 20:00", periods=14)],
-        names=["user_id", "start_time"],
-    ).to_frame(index=False)
     in_split = {s: np.array([u.startswith(s) for u in ids]) for s in SPLITS}
     return Datasets(
         users=users,
@@ -94,7 +148,9 @@ def data() -> Datasets:
             s: {"X": X[m], "y": y[m], "user_ids": ids[m], "feature_names": np.array(names)}
             for s, m in in_split.items()
         },
-        sessions=sessions,
+        sessions=_raw_sessions(weekly, users.loc[labels["churn"] == 0, "user_id"]),
+        events=_raw_events(users),
+        payments=_raw_payments(users),
     )
 
 
@@ -168,7 +224,26 @@ def _churners_stay_active(d):
     d.xgb["train"]["weekly_session_count_last"] = 6
 
 
+def _overlap_two_sessions(d):
+    d.sessions.loc[0, "end_time"] = d.sessions.loc[1, "start_time"] + pd.Timedelta(minutes=1)
+
+
+def _set_event(event_id, column, value):
+    def breaks(d):
+        d.events.loc[d.events["event_id"] == event_id, column] = value
+    return breaks
+
+
+def _set_payment(status, column, value):
+    def breaks(d):
+        d.payments.loc[d.payments["status"] == status, column] = value
+    return breaks
+
+
 BREAKAGES = {
+    "raw_sessions_do_not_overlap": _overlap_two_sessions,
+    "raw_subscription_events_in_possible_order": _set_event("SE000003", "from_tier", "priority"),
+    "raw_refund_dates_match_status": _set_payment("refunded", "refund_date", pd.NaT),
     "weekly_covers_all_users": lambda d: d.weekly.drop(index=0, inplace=True),
     "weekly_has_no_duplicates": _add_duplicate_week,
     "weekly_weeks_are_uniform": _add_duplicate_week,
@@ -225,6 +300,154 @@ def test_broken_data_is_reported(data, name):
     assert name in run_checks(data)
 
 
+@pytest.mark.parametrize(
+    "event_id, column, value, reason",
+    [
+        ("SE000005", "from_tier", "free", "do not start from the tier before them"),
+        ("SE000002", "from_tier", "free", "do not start from the tier before them"),
+        ("SE000004", "from_tier", "ultimate", "do not start from the tier before them"),
+        ("SE000005", "user_id", "nobody", "do not start from the tier before them"),
+        ("SE000005", "to_tier", "free", "tiers that do not fit their kind"),
+        ("SE000002", "to_tier", "free", "tiers that do not fit their kind"),
+        ("SE000003", "to_tier", "ultimate", "tiers that do not fit their kind"),
+        ("SE000004", "to_tier", "free", "tiers that do not fit their kind"),
+        ("SE000005", "to_tier", None, "tiers that do not fit their kind"),
+        ("SE000005", "event_type", "pause", "tiers that do not fit their kind"),
+        ("SE000003", "event_date", "2024-02-11", "outside the days for their kind"),
+        ("SE000004", "event_date", "2024-02-25", "outside the days for their kind"),
+        ("SE000004", "event_date", "2024-03-25", "outside the days for their kind"),
+        ("SE000005", "event_date", "2023-12-31", "outside the days for their kind"),
+        ("SE000001", "event_date", None, "have no date"),
+        ("SE000004", "event_date", None, "have no date"),
+        ("SE000003", "event_type", "upgrade", "of a kind the user already had"),
+        ("SE000004", "event_date", "2024-02-16", "on or after the day of a cancel"),
+        ("SE000004", "event_date", "2024-02-01", "on or after the day of a cancel"),
+        ("SE000003", "event_date", "2024-02-15", "not later than the upgrade"),
+        ("SE000001", "event_id", "SE000009", "renewals after another event of the same day"),
+    ],
+)
+def test_each_rule_for_subscription_events(data, event_id, column, value, reason):
+    _set_event(event_id, column, value)(data)
+    assert reason in run_checks(data)["raw_subscription_events_in_possible_order"]
+
+
+def _event_failure(data, *rows):
+    """What the check says about these events of the first user, who starts as `priority`."""
+    user = data.users["user_id"].iloc[0]
+    events = pd.DataFrame(
+        [(f"SE{i:06d}", user, *row) for i, row in enumerate(rows, start=1)],
+        columns=data.events.columns,
+    )
+    name = "raw_subscription_events_in_possible_order"
+    return run_checks(dataclasses.replace(data, events=events)).get(name, "")
+
+
+@pytest.mark.parametrize("second", ["2024-03-01", "2024-03-02"])
+def test_a_cancel_is_the_last_event_even_before_another_cancel(data, second):
+    reason = _event_failure(
+        data,
+        ("2024-03-01", "cancel", "priority", None), (second, "cancel", "priority", None),
+    )
+    assert "1 events are on or after the day of a cancel" in reason
+
+
+@pytest.mark.parametrize("day, possible", [("2024-01-01", False), ("2024-02-11", False), ("2024-02-12", True)])
+def test_a_downgrade_is_in_the_second_half(data, day, possible):
+    reason = _event_failure(
+        data, (day, "downgrade", "priority", "free"), ("2024-03-01", "cancel", "free", None)
+    )
+    assert reason == ("" if possible else "1 events are outside the days for their kind")
+
+
+def test_an_undated_cancel_is_reported(data):
+    """Every comparison with a missing date is False, so it needs a rule of its own."""
+    reason = _event_failure(
+        data, ("2024-03-01", "renew", "priority", "priority"), (None, "cancel", "priority", None)
+    )
+    assert reason == "1 events have no date"
+
+
+@pytest.mark.parametrize("column", ["start_time", "end_time"])
+def test_an_undated_session_is_reported(data, column):
+    data.sessions.loc[0, column] = pd.NaT
+    assert "1 sessions without" in run_checks(data)["raw_sessions_do_not_overlap"]
+
+
+def test_an_undated_payment_is_reported(data):
+    """Otherwise a success with a refund_date would pass: the days between the two are missing."""
+    _set_payment("success", "refund_date", pd.Timestamp("2024-02-22"))(data)
+    _set_payment("success", "payment_date", pd.NaT)(data)
+    assert "without payment_date" in run_checks(data)["raw_refund_dates_match_status"]
+
+
+@pytest.mark.parametrize("n_users, any_refund", [(1, False), (300, True)])
+def test_refund_date_has_the_type_of_payment_date(data, tmp_path, n_users, any_refund):
+    """Also if nobody got a refund. From the generator through the file to the check."""
+    users = pd.DataFrame({
+        "user_id": [f"u{i}" for i in range(n_users)], "subscription_tier": "priority",
+        "persona": "regular",
+    })
+    payments = generate_payments(users, seed=7)
+    assert (payments["status"] == "refunded").any() == any_refund
+
+    payments.to_parquet(tmp_path / "payments.parquet", index=False)
+    schema = pq.read_schema(tmp_path / "payments.parquet")
+    assert schema.field("refund_date").type == schema.field("payment_date").type == pa.date32()
+    read = dataclasses.replace(data, payments=pd.read_parquet(tmp_path / "payments.parquet"))
+    assert "raw_refund_dates_match_status" not in run_checks(read)
+
+
+@pytest.mark.parametrize(
+    "status, value, reason",
+    [
+        ("success", pd.Timestamp("2024-02-22"), "does not match the status"),
+        ("refunded", pd.Timestamp("2024-02-20"), "not 1 to 14 days"),
+        ("refunded", pd.Timestamp("2024-03-06"), "not 1 to 14 days"),
+    ],
+)
+def test_each_rule_for_refund_dates(data, status, value, reason):
+    _set_payment(status, "refund_date", value)(data)
+    assert reason in run_checks(data)["raw_refund_dates_match_status"]
+
+
+def test_payments_from_before_v3_fail_the_check_and_do_not_crash(data):
+    old = dataclasses.replace(data, payments=data.payments.drop(columns="refund_date"))
+    failures = run_checks(old)
+    assert failures == {"raw_refund_dates_match_status": "payments has no column refund_date"}
+
+
+@pytest.mark.parametrize(
+    "end, ended", [("2024-02-25 23:59:59", True), ("2024-02-26 00:00", False), ("2024-02-26 00:00:01", False)]
+)
+def test_a_session_has_ended_only_before_the_cutoff(data, end, ended):
+    """If it has, the week needs a value and the nulls of the fixture are wrong."""
+    running = data.sessions["user_id"] == STILL_RUNNING
+    last = data.sessions.index[running].max()
+    data.sessions.loc[last, "end_time"] = pd.Timestamp(end)
+    assert set(run_checks(data)) == ({"weekly_streaming_nulls_match_inactive_weeks"} if ended else set())
+
+
+@pytest.mark.parametrize("start, predicted", [("2024-02-12 00:00", True), ("2024-02-11 22:00", False)])
+def test_predicted_users_are_counted_from_the_raw_sessions(data, start, predicted):
+    """STOPPED gets one more session. If it makes them a predicted user, they are missing."""
+    session = {"user_id": STOPPED, "start_time": pd.Timestamp(start)}
+    session["end_time"] = session["start_time"] + pd.Timedelta(minutes=30)
+    sessions = pd.concat([data.sessions, pd.DataFrame([session])], ignore_index=True)
+    failures = set(run_checks(dataclasses.replace(data, sessions=sessions)))
+    assert ("splits_disjoint_and_exhaustive" in failures) == predicted
+    assert ("splits_have_all_rows" in failures) == predicted
+
+
+def test_a_user_who_is_not_predicted_must_not_be_in_a_split(data):
+    """Same number of rows, so only the comparison of the users finds it."""
+    ids = data.lstm["train"]["user_ids"]
+    data.xgb["train"].rename(index={ids[0]: STOPPED}, inplace=True)
+    data.lstm["train"]["user_ids"] = np.where(ids == ids[0], STOPPED, ids)
+    failures = run_checks(data)
+    assert "splits_have_all_rows" not in failures
+    assert "1 users without a session" in failures["splits_disjoint_and_exhaustive"]
+
+
 def test_only_the_raw_sessions_reveal_two_swapped_labels(data):
     _swap_two_labels_in_both_formats(data)
     assert set(run_checks(data)) == {"labels_match_raw_sessions"}
@@ -277,6 +500,8 @@ def folders(data, tmp_path):
     processed.mkdir()
     data.users.to_parquet(raw / "users.parquet")
     data.sessions.to_parquet(raw / "session_logs.parquet")
+    data.events.to_parquet(raw / "subscription_events.parquet")
+    data.payments.to_parquet(raw / "payments.parquet")
     data.weekly.to_parquet(processed / "weekly_features.parquet")
     for s in SPLITS:
         data.xgb[s].to_parquet(processed / f"xgboost_{s}.parquet")
@@ -296,3 +521,24 @@ def test_cli_exit_codes(data, folders, tmp_path, capsys):
 
     (tmp_path / "raw" / "users.parquet").unlink()
     assert main(folders) == 2
+
+
+@pytest.mark.parametrize("data_dir, error", [("typo", True), ("", False), (None, False)])
+def test_a_missing_build_is_an_error_only_if_it_was_named(tmp_path, data_dir, error):
+    """tests/test_data_invariants.py in a copy of the repo without data/."""
+    shutil.copytree(REPO_ROOT / "src", tmp_path / "src", ignore=shutil.ignore_patterns("__pycache__"))
+    (tmp_path / "tests").mkdir()
+    for name in ("pyproject.toml", "tests/__init__.py", "tests/test_data_invariants.py"):
+        shutil.copy(REPO_ROOT / name, tmp_path / name)
+    env = {k: v for k, v in os.environ.items() if k != "GFN_DATA_DIR"}
+    if data_dir is not None:
+        env["GFN_DATA_DIR"] = data_dir
+    done = subprocess.run(
+        [sys.executable, "-m", "pytest", "-q", "-rs", "-m", "data", "tests/"],
+        cwd=tmp_path, env=env, capture_output=True, text=True,
+    )
+    assert (done.returncode != 0) == error, done.stdout
+    if error:
+        assert f"GFN_DATA_DIR=typo: no dataset in {tmp_path / 'typo' / 'processed'}" in done.stdout
+    else:
+        assert " skipped" in done.stdout and "passed" not in done.stdout

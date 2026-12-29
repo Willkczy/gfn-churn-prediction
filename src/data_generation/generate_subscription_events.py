@@ -51,6 +51,26 @@ def _get_downgrade_tier(current_tier: str, rng: np.random.Generator) -> str | No
     return rng.choice(TIER_ORDER[:idx])
 
 
+def _in_order(events: list[dict], current_tier: str) -> list[dict]:
+    """Put one user's events in the order of time and make every one start from the tier before it.
+
+    Nothing happens on or after the day of a cancel except the cancel itself. A renewal keeps the
+    tier the user has at that time. `events` hold the renewal first, so it also comes first on the
+    day of an upgrade or downgrade (the sort is stable).
+    """
+    cancel_date = min(
+        (e["event_date"] for e in events if e["event_type"] == "cancel"), default=pd.Timestamp.max
+    )
+    kept = [e for e in events if e["event_type"] == "cancel" or e["event_date"] < cancel_date]
+    kept.sort(key=lambda e: e["event_date"])
+    for event in kept:
+        event["from_tier"] = current_tier
+        if event["event_type"] == "renew":
+            event["to_tier"] = current_tier
+        current_tier = event["to_tier"]
+    return kept
+
+
 def generate_subscription_events(
     users_df: pd.DataFrame,
     seed: int = 42,
@@ -68,28 +88,30 @@ def generate_subscription_events(
         persona = row["persona"]
         current_tier = row["subscription_tier"]
         probs = PERSONA_EVENT_PROBS[persona]
+        # `from_tier`, and the tier of a renewal, are set by _in_order once all dates are known.
+        events = []
 
         # --- Renew ---
         if rng.random() < probs["renew"]:
             event_date = obs_start + pd.Timedelta(days=int(rng.integers(0, obs_days)))
-            all_events.append({
+            events.append({
                 "user_id": user_id,
                 "event_date": event_date,
                 "event_type": "renew",
-                "from_tier": current_tier,
-                "to_tier": current_tier,
             })
 
         # --- Upgrade ---
+        first_downgrade_day = obs_days // 2  # downgrades tend to happen later in the window
         if rng.random() < probs["upgrade"]:
             new_tier = _get_upgrade_tier(current_tier, rng)
             if new_tier:
-                event_date = obs_start + pd.Timedelta(days=int(rng.integers(0, obs_days)))
-                all_events.append({
+                upgrade_day = int(rng.integers(0, obs_days))
+                event_date = obs_start + pd.Timedelta(days=upgrade_day)
+                first_downgrade_day = max(first_downgrade_day, upgrade_day + 1)
+                events.append({
                     "user_id": user_id,
                     "event_date": event_date,
                     "event_type": "upgrade",
-                    "from_tier": current_tier,
                     "to_tier": new_tier,
                 })
                 current_tier = new_tier  # update for subsequent events
@@ -97,31 +119,33 @@ def generate_subscription_events(
         # --- Downgrade ---
         if rng.random() < probs["downgrade"]:
             new_tier = _get_downgrade_tier(current_tier, rng)
-            if new_tier:
-                # Downgrade tends to happen later in the window
-                event_date = obs_start + pd.Timedelta(days=int(rng.integers(obs_days // 2, obs_days)))
-                all_events.append({
+            # After an upgrade on the last day there is no day left for a downgrade.
+            if new_tier and first_downgrade_day < obs_days:
+                event_date = obs_start + pd.Timedelta(
+                    days=int(rng.integers(first_downgrade_day, obs_days))
+                )
+                events.append({
                     "user_id": user_id,
                     "event_date": event_date,
                     "event_type": "downgrade",
-                    "from_tier": current_tier,
                     "to_tier": new_tier,
                 })
-                current_tier = new_tier
 
         # --- Cancel ---
         if rng.random() < probs["cancel"]:
             # Cancel tends to happen in the last few weeks
             event_date = obs_start + pd.Timedelta(days=int(rng.integers(obs_days * 2 // 3, obs_days)))
-            all_events.append({
+            events.append({
                 "user_id": user_id,
                 "event_date": event_date,
                 "event_type": "cancel",
-                "from_tier": current_tier,
                 "to_tier": None,
             })
 
-    df = pd.DataFrame(all_events)
+        all_events.extend(_in_order(events, row["subscription_tier"]))
+
+    columns = ["user_id", "event_date", "event_type", "from_tier", "to_tier"]
+    df = pd.DataFrame(all_events, columns=columns)
 
     # Add event_id
     df.insert(0, "event_id", [f"SE{i:06d}" for i in range(1, len(df) + 1)])

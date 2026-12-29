@@ -86,6 +86,16 @@ _DECAY_PROFILE_STREAM = 1
 USERS_PER_CHUNK = 5_000
 
 
+# --- v3: sessions in the order of time (tasks/next-data-version/spec.md) ---
+# Up to v2, the skip after a bad experience acted on the next session *generated*, whose day and
+# hour were drawn afterwards, and 17% of the sessions started while the one before was running.
+SKIP_AFTER_BAD_EXPERIENCE = 0.35
+LATE_NIGHT_SHARE = 0.01  # start at 0:00-4:59 of the same day instead
+MIN_MINUTES_BETWEEN_STARTS = 5
+_MINUTES_PER_DAY = 24 * 60
+_MINUTES_PER_WEEK = 7 * _MINUTES_PER_DAY
+
+
 # --- Helper functions ---
 
 def _apply_quality_impact(
@@ -117,38 +127,81 @@ def _apply_quality_impact(
     return max(5, duration_min), forced_exit
 
 
-def _inject_noise(sessions: list[dict], rng: np.random.Generator) -> list[dict]:
+def _inject_noise(session: dict, rng: np.random.Generator) -> None:
     """
-    Add realistic noise and outliers to generated sessions.
+    Add realistic noise and outliers to one session, in place.
     """
-    noisy = []
+    # 2% chance: AFK / forgot to close → extremely long session (3-12 hours)
+    if rng.random() < 0.02:
+        afk_duration = rng.uniform(180, 720)
+        session["end_time"] = session["start_time"] + pd.Timedelta(minutes=afk_duration)
+        session["avg_fps"] = round(rng.uniform(1, 10), 1)
+        session["exit_type"] = "timeout"
 
-    for s in sessions:
-        # 2% chance: AFK / forgot to close → extremely long session (3-12 hours)
-        if rng.random() < 0.02:
-            afk_duration = rng.uniform(180, 720)
-            s["end_time"] = s["start_time"] + pd.Timedelta(minutes=afk_duration)
-            s["avg_fps"] = round(rng.uniform(1, 10), 1)
-            s["exit_type"] = "timeout"
+    # 3% chance: latency spike
+    if rng.random() < 0.03:
+        session["avg_latency_ms"] = round(rng.uniform(150, 400), 1)
+        session["avg_jitter_ms"] = round(rng.uniform(50, 150), 1)
+        session["packet_loss_rate"] = round(rng.uniform(0.05, 0.2), 4)
 
-        # 3% chance: latency spike
-        if rng.random() < 0.03:
-            s["avg_latency_ms"] = round(rng.uniform(150, 400), 1)
-            s["avg_jitter_ms"] = round(rng.uniform(50, 150), 1)
-            s["packet_loss_rate"] = round(rng.uniform(0.05, 0.2), 4)
 
-        # 1% chance: late night session (0:00 - 5:00)
-        if rng.random() < 0.01:
-            late_hour = int(rng.integers(0, 5))
-            original_start = s["start_time"]
-            duration = s["end_time"] - s["start_time"]
-            new_start = original_start.replace(hour=late_hour, minute=int(rng.integers(0, 60)))
-            s["start_time"] = new_start
-            s["end_time"] = new_start + duration
+def _draw_start(profile: dict, rng: np.random.Generator) -> int:
+    """
+    Draw the start of one session, in minutes from the start of its week.
+    """
+    is_weekend = rng.random() < profile["weekend_ratio"]
+    if is_weekend:
+        day_offset = rng.choice([5, 6])
+    else:
+        day_offset = rng.choice([0, 1, 2, 3, 4])
 
-        noisy.append(s)
+    is_peak = rng.random() < profile["peak_hour_ratio"]
+    if is_peak:
+        hour = rng.integers(19, 24)
+    else:
+        hour = rng.integers(8, 19)
 
-    return noisy
+    minute = rng.integers(0, 60)
+
+    # Noise: late night session (0:00 - 5:00) on the same day
+    if rng.random() < LATE_NIGHT_SHARE:
+        hour = rng.integers(0, 5)
+        minute = rng.integers(0, 60)
+
+    return int(day_offset) * _MINUTES_PER_DAY + int(hour) * 60 + int(minute)
+
+
+def _draw_week_starts(
+    n: int, last_start: int | None, profile: dict, rng: np.random.Generator
+) -> list[int]:
+    """
+    Draw `n` starts of one week, sorted, in minutes from the start of the week. A start less than
+    MIN_MINUTES_BETWEEN_STARTS from another one, or from `last_start` (the last one of the week
+    before, so negative), is drawn again.
+    """
+    taken = [] if last_start is None else [last_start]
+    starts = []
+    while len(starts) < n:
+        start = _draw_start(profile, rng)
+        if all(abs(start - other) >= MIN_MINUTES_BETWEEN_STARTS for other in taken):
+            starts.append(start)
+            taken.append(start)
+    return sorted(starts)
+
+
+def _end_at_next_start(sessions: list[dict]) -> None:
+    """
+    End every session that would still run when the next one starts, in place. `sessions` are all
+    of one user, in the order of time. The frame drops shrink with the duration; every other
+    column stays as drawn.
+    """
+    for session, following in zip(sessions, sessions[1:]):
+        next_start = following["start_time"]
+        if session["end_time"] > next_start:
+            planned = (session["end_time"] - session["start_time"]).value
+            shorter = (next_start - session["start_time"]).value
+            session["total_frame_drops"] = session["total_frame_drops"] * shorter // planned
+            session["end_time"] = next_start
 
 
 def _generate_hot_weeks(rng: np.random.Generator) -> dict[int, float]:
@@ -219,8 +272,8 @@ def _generate_user_sessions(
     decay_floor: float = 0.0,
 ) -> list[dict]:
     """
-    Generate one user's sessions. `onset_week` is None for users who never decay
-    (every persona except about_to_churn).
+    Generate one user's sessions in the order of time. `onset_week` is None for users who never
+    decay (every persona except about_to_churn).
     """
     profile = PERSONA_PROFILES[persona]
     quality = QUALITY_PROFILES[tier]
@@ -228,6 +281,7 @@ def _generate_user_sessions(
 
     base_sessions_per_week = max(1, rng.normal(*profile["sessions_per_week"]))
     had_bad_experience = False
+    last_start = None  # of the week before, kept or skipped, in minutes from this week's start
 
     for week in range(OBS_WEEKS):
         # `week` is 0-indexed (0..OBS_WEEKS-1).
@@ -259,32 +313,22 @@ def _generate_user_sessions(
         if weekly_count > 0:
             weekly_count = max(0, int(rng.normal(weekly_count, profile["weekly_count_sigma"])))
 
-        for _ in range(weekly_count):
+        # --- Timestamps ---
+        # All of the week at once and sorted, so that "the next session" below is the next in time.
+        starts = _draw_week_starts(weekly_count, last_start, profile, rng)
+        if starts:
+            last_start = starts[-1] - _MINUTES_PER_WEEK
+        else:
+            last_start = None  # a week without starts is far more than the minimum distance
+
+        for start_minute in starts:
             # --- Bad experience carry-over: chance to skip this session ---
             if had_bad_experience:
-                skip_prob = 0.35
-                if rng.random() < skip_prob:
-                    had_bad_experience = False
-                    continue
                 had_bad_experience = False
+                if rng.random() < SKIP_AFTER_BAD_EXPERIENCE:
+                    continue
 
-            # --- Timestamp ---
-            is_weekend = rng.random() < profile["weekend_ratio"]
-            if is_weekend:
-                day_offset = rng.choice([5, 6])
-            else:
-                day_offset = rng.choice([0, 1, 2, 3, 4])
-
-            is_peak = rng.random() < profile["peak_hour_ratio"]
-            if is_peak:
-                hour = rng.integers(19, 24)
-            else:
-                hour = rng.integers(8, 19)
-
-            minute = rng.integers(0, 60)
-            start_time = week_start + pd.Timedelta(
-                days=int(day_offset), hours=int(hour), minutes=int(minute)
-            )
+            start_time = week_start + pd.Timedelta(minutes=start_minute)
 
             # --- Duration ---
             base_dur = max(10, rng.normal(*profile["session_duration_min"]))
@@ -330,7 +374,7 @@ def _generate_user_sessions(
                 exit_weights = EXIT_WEIGHTS_DEGRADED if use_degraded_exit else EXIT_WEIGHTS_NORMAL
                 exit_type = rng.choice(EXIT_TYPES, p=exit_weights)
 
-            sessions.append({
+            session = {
                 "user_id": user_id,
                 "game_id": game_id,
                 "start_time": start_time,
@@ -345,13 +389,15 @@ def _generate_user_sessions(
                 "avg_jitter_ms": round(avg_jitter, 1),
                 "packet_loss_rate": round(packet_loss, 4),
                 "exit_type": exit_type,
-            })
+            }
 
-            # --- Track bad experience for next session ---
+            # --- Track bad experience for next session (noise does not count as one) ---
             had_bad_experience = exit_type in ("crash", "disconnect") or avg_latency > 120
 
-    # Inject noise and outliers
-    sessions = _inject_noise(sessions, rng)
+            _inject_noise(session, rng)
+            sessions.append(session)
+
+    _end_at_next_start(sessions)
 
     return sessions
 

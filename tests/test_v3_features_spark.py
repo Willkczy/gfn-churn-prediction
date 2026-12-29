@@ -2,7 +2,8 @@
 
 C3 builds the features, changes what nobody can know at the cutoff, builds them again and compares
 bit for bit. One test per kind of change, so that a failure says what leaks. It runs on a generated
-population (seed 7) and on a sample of the build in `RAW_DIR` of src/paths.py, if there is one.
+population (seed 7) and on a sample of the build in `RAW_DIR` of src/paths.py, if there is one. If
+`GFN_DATA_DIR` names a build that is not complete, that is an error.
 
 Skipped where pyspark is not installed, like tests/test_feature_engineering.py.
 """
@@ -34,13 +35,18 @@ from src.paths import RAW_DIR, REPO_ROOT  # noqa: E402
 from src.windows import DEFAULT_WINDOWS, Windows  # noqa: E402
 from tests.test_v3_rules import (  # noqa: E402
     CUTOFF,
+    INCOMPLETE_BUILDS,
     QUALITY,
+    RAW_TABLES,
     SEED,
+    collect_with_build,
     make_users,
+    missing_build_files,
     quality_differences,
 )
 
-TABLES = ("users", "session_logs", "game_catalog", "subscription_events", "payments")
+missing_build_files()  # stops here if GFN_DATA_DIR names an incomplete build
+
 N_PLAYERS = 600
 N_PARALLEL = 4  # feature builds at the same time; each one runs in a single thread
 MIN_RUNNING, MIN_LATE_REFUNDS = 100, 20  # from C3
@@ -94,7 +100,7 @@ def _features(spark, folder, tables, windows=DEFAULT_WINDOWS) -> list[dict]:
     """Rows of the weekly features, ordered by user and week."""
     folder.mkdir(parents=True)
     frames = []
-    for name in TABLES:
+    for name in RAW_TABLES:
         _write(tables[name], folder / f"{name}.parquet")
         frames.append(spark.read.parquet(str(folder / f"{name}.parquet")))
     rows = [r.asDict() for r in build_weekly_features(spark, *frames, windows).collect()]
@@ -154,10 +160,10 @@ def _generated():
 
 
 def _from_build():
-    missing = [t for t in TABLES if not (RAW_DIR / f"{t}.parquet").exists()]
+    missing = [t for t in RAW_TABLES if not (RAW_DIR / f"{t}.parquet").exists()]
     if missing:
         pytest.skip(f"no build: {RAW_DIR / missing[0]}.parquet is missing")
-    tables = {t: pd.read_parquet(RAW_DIR / f"{t}.parquet") for t in TABLES if t != "session_logs"}
+    tables = {t: pd.read_parquet(RAW_DIR / f"{t}.parquet") for t in RAW_TABLES if t != "session_logs"}
     tables["payments"] = _with_refund_date(tables["payments"])
     ids = _sample(tables)
     tables["session_logs"] = pd.read_parquet(
@@ -297,7 +303,8 @@ def _undo_late_refunds(tables, rng):
 def _change_earlier_rows(tables, rng):
     """The control: this has to change features."""
     s = tables["session_logs"].copy()
-    s.loc[s["end_time"].between(CUTOFF - pd.Timedelta(hours=3), CUTOFF), "avg_fps"] += 1e-9
+    ended = s["end_time"].between(CUTOFF - pd.Timedelta(hours=3), CUTOFF, inclusive="left")
+    s.loc[ended, "avg_fps"] += 1e-9
     p, e = tables["payments"].copy(), tables["subscription_events"].copy()
     last_day = CUTOFF_DAY - datetime.timedelta(days=1)
     p.loc[_after(tables, "payments"), "payment_date"] = last_day
@@ -373,11 +380,14 @@ def test_medians_are_taken_over_all_active_users(population):
 # (start, end) of each session. The n-th session of a user has the value n in every quality column
 # and ends normally, except the last one, which crashes.
 HAND_SESSIONS = {
+    "ends_a_second_before": [("02-20 20:00", "02-20 21:00"), ("02-25 22:00", "02-25 23:59:59")],
     "ends_at_cutoff": [("02-20 20:00", "02-20 21:00"), ("02-25 22:00", "02-26 00:00")],
     "ends_a_second_later": [("02-20 20:00", "02-20 21:00"), ("02-25 22:00", "02-26 00:00:01")],
+    "ends_an_hour_later": [("02-20 20:00", "02-20 21:00"), ("02-25 22:00", "02-26 01:00")],
     "only_running": [("02-14 20:00", "02-14 21:00"), ("02-25 23:00", "02-26 03:00")],
     "over_a_week_boundary": [("02-18 23:00", "02-19 02:00")],
     "running_at_the_later_cutoff": [("02-25 23:00", "02-26 03:00"), ("03-10 23:00", "03-11 01:00")],
+    "ends_at_the_later_cutoff": [("03-05 20:00", "03-05 21:00"), ("03-10 22:00", "03-11 00:00")],
 }
 # (payment date, status, refund date), always 10 dollars.
 HAND_PAYMENTS = {
@@ -443,7 +453,8 @@ def by_hand(spark, tmp_path_factory):
 @pytest.mark.parametrize(
     "user, week, mean, bad_exits",
     [
-        ("ends_at_cutoff", 4, 1.5, 0.5),  # counts; holds before v3 too
+        ("ends_a_second_before", 4, 1.5, 0.5),  # counts; holds before v3 too
+        ("ends_at_cutoff", 4, 1.0, 0.0),
         ("ends_a_second_later", 4, 1.0, 0.0),
         ("only_running", 3, 1.0, 0.0),  # holds before v3 too
         ("only_running", 4, None, None),
@@ -456,6 +467,16 @@ def test_quality_columns_at_the_edges(by_hand, user, week, mean, bad_exits):
     assert {c: row[c] for c in QUALITY} == dict.fromkeys(QUALITY, mean) | {
         "crash_exit_ratio": bad_exits
     }
+
+
+def test_no_feature_shows_what_ended_a_session_at_the_cutoff(by_hand):
+    """The generator cuts a running session when the next one starts. If that is at the cutoff, the
+    end time tells something about the prediction window. Same session, three end times."""
+    cut, *longer = (
+        [by_hand[5][user, week] | {"user_id": None} for week in range(1, 5)]
+        for user in ("ends_at_cutoff", "ends_a_second_later", "ends_an_hour_later")
+    )
+    assert [_changed_features(cut, rows) for rows in longer] == [{}, {}]
 
 
 def test_other_features_keep_the_running_session(by_hand):
@@ -472,6 +493,14 @@ def test_quality_columns_follow_the_window(by_hand):
     assert row["weekly_session_count"] == 1
     assert {row[c] for c in QUALITY} == {None}
     assert by_hand[7]["running_at_the_later_cutoff", 2]["avg_latency"] == 1.0
+
+
+def test_only_the_cutoff_of_the_window_hides_a_session_that_ends_at_it(by_hand):
+    """With observation weeks 7-10, 2024-03-11 00:00 does and 2024-02-26 00:00 does not."""
+    at_the_cutoff = by_hand[7]["ends_at_the_later_cutoff", 4]
+    assert (at_the_cutoff["avg_latency"], at_the_cutoff["crash_exit_ratio"]) == (1.0, 0.0)
+    earlier = by_hand[7]["ends_at_cutoff", 2]
+    assert (earlier["avg_latency"], earlier["crash_exit_ratio"]) == (1.5, 0.5)
 
 
 @pytest.mark.parametrize(
@@ -506,7 +535,7 @@ def test_payments_without_refund_date_are_refused(tmp_path):
     """In a process of its own, because the pipeline stops the Spark session it uses."""
     tables = _hand_tables()
     tables["payments"] = tables["payments"].drop(columns="refund_date")
-    for name in TABLES:
+    for name in RAW_TABLES:
         _write(tables[name], tmp_path / f"{name}.parquet")
     output = tmp_path / "weekly_features.parquet"
     conf = "--conf spark.sql.shuffle.partitions=1 --conf spark.ui.enabled=false pyspark-shell"
@@ -523,3 +552,13 @@ def test_payments_without_refund_date_are_refused(tmp_path):
     assert [line for line in printed.splitlines()
             if "refund_date" in line and not line.startswith(" ")]
     assert "UNRESOLVED_COLUMN" not in printed
+
+
+@pytest.mark.parametrize("case", INCOMPLETE_BUILDS)
+def test_the_spark_tests_do_not_skip_a_named_build(tmp_path, case):
+    folder = tmp_path / "v3_tpyo"
+    done = collect_with_build("tests/test_v3_features_spark.py", folder, INCOMPLETE_BUILDS[case])
+    assert done.returncode != 0
+    assert f"GFN_DATA_DIR={folder}: no complete build" in done.stdout
+    if case == "one table missing":  # with that table the same folder is accepted
+        assert collect_with_build("tests/test_v3_features_spark.py", folder, "").returncode == 0

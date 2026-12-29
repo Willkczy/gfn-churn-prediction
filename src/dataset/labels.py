@@ -1,8 +1,10 @@
-"""Churn label generation.
+"""Churn label generation, and who is predicted.
 
 `churn = 1` iff a user has zero sessions in the prediction window
 (calendar weeks 9-10 by default, see `src/windows.py`). Returned DataFrame is keyed by `user_id` and has
 a single `churn` column of {0, 1}.
+
+Labels exist for every user. Only users who still play are predicted, see `predicted_users`.
 """
 
 import datetime
@@ -10,6 +12,8 @@ import datetime
 import pandas as pd
 
 from src.windows import DEFAULT_WINDOWS, Windows
+
+from .config import ACTIVE_DAYS
 
 
 def prediction_days_without_sessions(
@@ -39,3 +43,16 @@ def compute_churn_labels(
     labels = users[["user_id"]].copy()
     labels["churn"] = (~labels["user_id"].isin(active_in_pred)).astype(int)
     return labels
+
+
+def predicted_users(
+    sessions: pd.DataFrame, windows: Windows = DEFAULT_WINDOWS
+) -> set[str]:
+    """Users with a session that starts in the last 14 days of the observation window.
+
+    Whoever has not played for two weeks has already left when the prediction is made.
+    """
+    cutoff = pd.Timestamp(windows.obs_end)
+    start = sessions["start_time"]
+    active = (start >= cutoff - pd.Timedelta(days=ACTIVE_DAYS)) & (start < cutoff)
+    return set(sessions.loc[active, "user_id"])

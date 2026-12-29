@@ -9,3 +9,6 @@ VAL_RATIO = 0.15
 # TEST_RATIO = 1.0 - TRAIN_RATIO - VAL_RATIO = 0.15
 
 SEED = 42
+
+# Only users with a session in this many days before the cutoff are predicted (since v3).
+ACTIVE_DAYS = 14

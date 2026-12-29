@@ -8,6 +8,7 @@ import pytest
 
 from src.dataset import pipeline as dataset_pipeline
 from src.models import comparison, retraining
+from src.models.comparison_config import V2_1
 from src.models.retraining import compare, replace_old_model, run
 from src.windows import Windows
 from tests.test_comparison import _make_population
@@ -40,6 +41,13 @@ def test_both_models_score_the_test_users_of_the_standard_split(world):
 def test_results_can_be_read_back(world):
     path = world["paths"]["models_dir"] / f"{retraining.NAME}_results.json"
     assert json.loads(path.read_text()) == json.loads(json.dumps(world["result"]))
+
+
+def test_the_version_label_belongs_to_the_acceptance_text(world):
+    """Both describe v2.1, also after the code has moved on to another data version."""
+    label = (V2_1.data_version, V2_1.data_acceptance)
+    assert (retraining.DATA_VERSION, retraining.DATA_ACCEPTANCE) == label
+    assert (world["result"]["data_version"], world["result"]["data_acceptance"]) == label
 
 
 def test_a_second_run_is_refused(world):

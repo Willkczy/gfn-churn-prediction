@@ -4,6 +4,10 @@
 the windows became a parameter (commit 3c19fde). The users include every persona, users without
 sessions in weeks 1-4 or 5-8, and sessions running past the prediction cutoff. The weekly
 features need Spark and are compared in tests/test_feature_windows.py.
+
+Data version v3 changed three things in these files on purpose: the raw payments have a
+`refund_date`, the eight quality columns leave out sessions still running at the cutoff, and the
+splits hold only the 62 users with a session in weeks 7-8. Everything else is as it was.
 """
 
 import datetime

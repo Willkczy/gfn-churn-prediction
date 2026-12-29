@@ -15,9 +15,12 @@ SEED = 42
 # "v1-easy" = pre-hardening data; "v2-hardened" = regenerated in M4 (2026-12-24);
 # "v2.1-feature-fix" = same raw data, users, labels and splits as v2, with two feature bugs
 # fixed (2026-12-26). It inherits v2's missed AUC band: waived by the owner, not passed.
+# "v3" = generator bugs and the leak at the cutoff fixed, only users who still play are predicted
+# (configs/data_design.md, "v3"). The code builds v3 since 2026-12-28; data/ holds v2.1 until the
+# owner accepts the v3 build. Not comparable with v2 or v2.1: other sessions, other users.
 # The Phase 4 notebooks and models/xgboost_v2*, lstm_v1*, ensemble_v1* belong to v2-hardened.
-# Rerunning those notebooks now would train on v2.1 and overwrite the v2 files.
-DATA_VERSION = "v2.1-feature-fix"
+# Rerunning those notebooks now would train on other data and overwrite the v2 files.
+DATA_VERSION = "v3"
 
 # ---------------------------------------------------------------------------
 # XGBoost
