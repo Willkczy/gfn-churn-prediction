@@ -67,7 +67,7 @@ left out of that check in this milestone.
 | 15a | Last recheck of the data part, `workers/15-recheck-2-data.md`, at `a1f2a9e` | the reviewer of review 1 (codex) | `ctx_7fb2fa1ad7b5` (task `task_bc7cabd7bb7d`) | F4 and the label of F8 fixed. The eight columns recalculated for 200,000 user-weeks agree. No way found for a session after the cutoff to change a feature. Remark: all users share one random stream, so removing one user's later session *before* the generation changes other users' sessions. That is another population, not a leak | Nothing open from review 1 |
 | 15b | The same brief | the reviewer of review 2 (claude) | `ctx_01f486f97915` (task `task_1f2d440dc333`) | F4 and the label fixed. Own recalculation equals the new build in all 200,000 user-weeks. Later sessions change only `end_time` and `total_frame_drops` of sessions that end at or after the cutoff either way. The old wording of the spec on the branch is gone with the merge | **No confirmed finding open except G16, which the owner accepted. Steps 4 and 5 done.** Merged as `34ab289`; the code is identical to the reviewed `a1f2a9e`, the criteria to `440bc92`, the 488 files of C12 are unchanged |
 | 16 | **The real build** (step 6, first half), `workers/16-build.md`, worktree `v3-build`, from `2ebff1a`: seed 42, checks C1–C11 and R1. No training | claude, `claude-sonnet-5-6`, medium | `ctx_f703d852887a` (task `task_d2d264059943`) | Succeeded. C1–C11 pass: 516 uv tests, only the 3 Spark files skipped; 81 Spark tests, none skipped; validator 32 of 32; smoke test with unchanged floors. **R1a 13.56%** (6,779 of 50,000), **R1b train 13.12%** (4,463 of 34,009), **val 13.12%** (956 of 7,287), **test 13.14%** (958 of 7,290). SHA-256 of `checksums.txt`: `ba8a8bd2…` | **R1 met.** Counted again by the coordinator with own code from the raw data: same numbers; 80 tests and the validator repeated; seed 42 is in the log of the generation. Training and freeze by the same worker, task 17 |
-| 17 | **Training and freeze** (step 6, second half), `workers/17-train-freeze.md` | the worker of task 16 | `ctx_d91ae59747bd` (task `task_1262c2b09237`) | running | The coordinator checks the frozen file and the checksums, copies the models to the primary checkout and merges the commit. **Then ask the owner for the two test seeds** |
+| 17 | **Training and freeze** (step 6, second half), `workers/17-train-freeze.md` | the worker of task 16 | `ctx_d91ae59747bd` (task `task_1262c2b09237`) | Succeeded, one training run of 108 s. **Freeze commit `7579a8f`**, merged as `6d5fabc`. 81 listed files (4 models with 20 seeds, scaler) and the val predictions. Mean val ROC-AUC: logreg 0.947, XGBoost 0.957, XGBoost weekly 0.957, LSTM 0.957, ensemble 0.958 | Checked by the coordinator: 20 seeds, all 81 checksums, no claim about the AUC band. Models copied to `models/comparison_v3_*` of the primary checkout and compared (`scratch/v3_checks/models_v3.sha256`). C12: the 488 earlier files are unchanged. **Step 6 done. Next: the owner picks the two test seeds** |
 
 ### Questions of workers
 | Task | Question | Answer, and where it follows from |
@@ -110,6 +110,8 @@ name of the folder. And `src.dataset.validate` must pass on both populations dir
   happens, the owner decides, because the plan does not say what to do then.
 
 ### Noticed, for the write-up
+- Training on `v3`: the best epoch of the LSTM is the first one in 12 of 20 seeds; the ensemble uses XGBoost alone (weight 1.0) in 10
+  of 20 seeds; recall at precision 0.75 on val varies a lot between the seeds (XGBoost 0.186–0.656).
 - `tests/test_windows.py:8` still speaks only of sessions "still running" at the cutoff. Wording.
 - The validator checks only where the quality columns are null, not their values: it also passes on the trial build with the old
   rule. The values are checked by C4.
@@ -117,7 +119,12 @@ name of the folder. And `src.dataset.validate` must pass on both populations dir
   `vs_baseline` features. The code divides raw values, so they stay in. Older than this milestone, not a change of `v3`.
 
 ### Open for the owner
-Nothing. The next question is the two test seeds, after the freeze.
+- **The two test seeds.** Not 7, 42, 1001 or 1002 (`acceptance.md`, refused by the code). Better also not 501 to 503: tests and reviewers
+  used them for small made-up populations.
+
+### Known before scoring
+Val ROC-AUC of XGBoost is 0.957 on `v3`, above the band of R2 (0.85–0.93). On `v2.1` it was 0.952 on val, and 0.922 and 0.910 on
+populations 1001 and 1002. So R2 can go either way. Written down before the seeds are picked; nothing is changed because of it.
 
 ## Findings
 | # | Found by | Finding | Severity | Confirmed? | Fixed in |
