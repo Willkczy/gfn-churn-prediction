@@ -43,6 +43,11 @@ left out of that check in this milestone.
 | 1 | Acceptance tests (step 2), `workers/01-acceptance-tests.md`, worktree `v3-acceptance-tests`, from `496e04b` | claude, `claude-opus-5-6`, high | `ctx_0696e3aff616` (task `task_cf2c0ac07b64`) | Succeeded, `3d50b0c`. 45 uv and 26 Spark tests fail on the current code, all by assertion and all in the new files; the old 261 + 10 pass. A throwaway implementation passes; 21 of 22 planted bugs are caught | Accepted. Scope clean, criteria unchanged. Next: implementation of data and features |
 | 2 | Data, features, dataset, validator (step 3, first task), `workers/02-data-and-features.md`, worktree `v3-implementation`, from `f4941bf` | claude, `claude-opus-5-6`, high | `ctx_3755708b255a` (task `task_ade5a702f726`) | running since 2026-12-28 | Then: two reviewers on this commit, and the comparison code (second task) to the same implementer |
 
+### Questions of workers
+| Task | Question | Answer, and where it follows from |
+|---|---|---|
+| 2 | Three existing tests in `test_session_decay.py` generate sessions with seed 42 for 20–200 made-up users. The brief forbids seed 42. Change them to seed 7? | No, they stay and are allowed. The spec ("Seeds") forbids building the `v3` dataset with seed 42 early; made-up users say nothing about its churn rate. The brief was worded too broadly. Answered by the coordinator |
+
 ### Notes on the acceptance tests
 - The missed planted bug (5 minutes between starts not checked across a week boundary) is too rare in a small population. Only
   C6 (b) on a build of 50,000 users can show it, so it has to run on the trial build.
