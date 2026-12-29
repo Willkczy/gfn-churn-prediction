@@ -7,8 +7,9 @@
 
 ## Now
 - **Milestone "next data version" (`v3`) is in step 6** (all code is
-  reviewed and merged into the milestone branch; the real dataset with seed 42 is being built), on branch `feature/next-data-version`. The owner
-  approved `tasks/next-data-version/spec.md` and `acceptance.md` on 2026-12-28. Nothing is trained yet. Decisions,
+  reviewed and merged into the milestone branch; the real dataset with seed 42 is built, in `scratch/v3/`: churn 13.56% of all users, 13.1% of the predicted ones, both in
+  their bands; the models are being trained), on branch `feature/next-data-version`. The owner
+  approved `tasks/next-data-version/spec.md` and `acceptance.md` on 2026-12-28. No test users are scored yet. Decisions,
   worker models and running workers are in its `log.md`.
 - Everything through PR #16 is merged to `develop`. No tag since Phase 1; `main` still holds
   only the initial project structure.
