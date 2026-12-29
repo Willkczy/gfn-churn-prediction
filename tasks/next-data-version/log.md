@@ -63,7 +63,9 @@ left out of that check in this milestone.
 | 11b | Last recheck of review 5b, same brief, at `99e17cc` | the reviewer of 5b | `ctx_46ce4a08ca5c` (task `task_92d96dd50b8b`) | G13–G15 fixed; `train` and `score` finish with the same command after a stop at every moment tried, also by SIGKILL. One new finding, the same as G16, rated minor | **Both fix rounds are used up. Only G16 was open; accepted by the owner. Comparison code done** |
 | 12 | Corrections to the acceptance tests, `workers/12-acceptance-tests-2.md`: F2 and F7, on top of `99e17cc`. Without F4 | the author of the acceptance tests | `ctx_eeba909afd8c` (task `task_68127782d37a`) | Succeeded, `860507a` (F2), `8fad48c` (F7), on branch `Willkczy/v3-acceptance-tests-2`. The same weakness closed in the checks for C4, C6 and C8. The implementation passes: 513 uv tests, only the 3 Spark files skipped; 77 Spark tests, none skipped | **Accepted.** Only the four acceptance-test files changed, no criterion. The coordinator repeated 94 acceptance tests and the mistyped folder (exit 2). **The next change to the code goes on top of `8fad48c`** |
 | 13 | Acceptance tests for F4, `workers/13-acceptance-tests-3.md`, on top of `8fad48c` | the author of the acceptance tests | `ctx_935a00c2f89a` (task `task_a3f2ec02be91`) | Succeeded, `ac419a8`. On the code of `8fad48c`, 3 Spark tests and C4 fail by assertion; C4 in 19 user-weeks, exactly the 19 sessions that end at the cutoff. With `<` in a copy of the feature code they pass | **Accepted.** Two acceptance-test files changed. Noted by the author: C3 as written covers only sessions running *across* the cutoff; one that ends exactly at it is covered by C4 and a new test by hand. C3 stays as approved |
-| 14 | **Fix round 2, the last one, of the data part** (step 5), `workers/14-fix-2-data.md`: F4 and the label of F8, new trial build | the implementer | `ctx_be7b35ee9e29` (task `task_487a41a67b2e`) | running | Then recheck of F4 by both data reviewers |
+| 14 | **Fix round 2, the last one, of the data part** (step 5), `workers/14-fix-2-data.md`: F4 and the label of F8, new trial build | the implementer | `ctx_be7b35ee9e29` (task `task_487a41a67b2e`) | Succeeded, `b9137ec` (rule), `05dc0fa` (label), `a1f2a9e` (merge of `ac419a8`). 516 uv tests, only the 3 Spark files skipped; 81 Spark tests, none skipped; validator 32 of 32. The new trial build differs from the old one in exactly the 19 user-weeks with a session that ends at the cutoff, only in the quality columns; all 19 users are predicted (13 train, 5 val, 1 test) | Scope clean, comparison code and acceptance tests untouched. The coordinator repeated the comparison of the builds, the validator and 170 tests. Recheck in 15a and 15b |
+| 15a | Last recheck of the data part, `workers/15-recheck-2-data.md`, at `a1f2a9e` | the reviewer of review 1 (codex) | `ctx_7fb2fa1ad7b5` (task `task_bc7cabd7bb7d`) | running | |
+| 15b | The same brief | the reviewer of review 2 (claude) | `ctx_01f486f97915` (task `task_1f2d440dc333`) | running | A confirmed finding still open after 15a and 15b goes to the owner. Otherwise merge and step 6 |
 
 ### Questions of workers
 | Task | Question | Answer, and where it follows from |
@@ -85,6 +87,8 @@ left out of that check in this milestone.
 ### Kept from the workers
 In the primary checkout, not in git: evidence of tasks 1 and 2 in `scratch/v3_checks/`, the trial build (seed 7, read only) in
 `scratch/v3_trial_seed7/`, its checksums in `scratch/v3_checks/trial_seed7.sha256`.
+**Since F4 use `scratch/v3_trial_seed7_r2/`** (same raw data, features by the new rule), checksums in
+`scratch/v3_checks/trial_seed7_r2.sha256`. C4 fails on the first one by design.
 
 ### Commands for steps 6 and 7
 From the repository root, with `OMP_NUM_THREADS=1`. BUILD and HOLDOUT/seed_A, seed_B each have `raw/` and `processed/`.
@@ -102,6 +106,8 @@ name of the folder. And `src.dataset.validate` must pass on both populations dir
   happens, the owner decides, because the plan does not say what to do then.
 
 ### Noticed, for the write-up
+- The validator checks only where the quality columns are null, not their values: it also passes on the trial build with the old
+  rule. The values are checked by C4.
 - `engagement_decay.py` (a comment) and `data_design.md` ("Noise & Non-Stationarity") say that hot weeks wash out of the
   `vs_baseline` features. The code divides raw values, so they stay in. Older than this milestone, not a change of `v3`.
 
@@ -114,11 +120,11 @@ Nothing. The next question is the two test seeds, after the freeze.
 | F1 | Review 1 | `validate.py:162`: the validator accepts two cancels of one user and a downgrade in the first half of the window | blocking | Yes. The trial build has no such case (C7 checks it); the gap is in the validator. Review 2 found the second cancel too (minor) | `9e9a992` |
 | F2 | Review 1 | `tests/test_v3_rules.py:231`: an event without a date passes C7 and the validator | important | Yes. The generator never makes one. The test file may only be changed by its author | `9e9a992` (validator), `860507a` (acceptance test) |
 | F3 | Review 1 | `generate_payments.py:77`: without any refund, `refund_date` is saved with type null instead of date | blocking | Yes, with a population of one user | `4966a3a` |
-| F4 | Reviews 1 and 2 | A session starting exactly at the cutoff cuts a running one to end exactly at the cutoff. That one then counts as ended, so its quality columns depend on the prediction window. The code follows the spec; the spec has the gap | important | Yes. One user of 50,000 in the trial build (U031986). C3 cannot see it, because it changes the tables after generation | Owner agreed on 2026-12-28. Tasks 13 and 14 |
+| F4 | Reviews 1 and 2 | A session starting exactly at the cutoff cuts a running one to end exactly at the cutoff. That one then counts as ended, so its quality columns depend on the prediction window. The code follows the spec; the spec has the gap | important | Yes. One user of 50,000 in the trial build (U031986). C3 cannot see it, because it changes the tables after generation | Owner agreed on 2026-12-28. `b9137ec`, `ac419a8` (acceptance tests) |
 | F5 | Review 1 | `configs/feature_spec.md` describes `vs_baseline`, the slope and `new_game_trial_rate` differently from the code | minor | Text confirmed; older than this change. Changing features is out of scope, so the text has to follow the code | `0e608e2` |
 | F6 | Review 1 | `configs/data_design.md:137` calls cancels a strong churn signal, but none is dated before the cutoff | minor | Yes, older than this change | `d70870b` |
 | F7 | Review 2 | `src/paths.py:19`: a mistyped `GFN_DATA_DIR` skips all `data` tests with exit 0 | minor | Yes, 56 skipped, exit 0 | `e2e5cb1`, `8fad48c` (acceptance tests) |
-| F8 | Review 2 | `DATA_VERSION = "v3"` would label v2.1 results of `comparison.py` and `retraining.py` as v3 | minor | Yes, known before | `a49c9ae` (`comparison.py`). `retraining.py`: owner agreed on 2026-12-28, task 14 |
+| F8 | Review 2 | `DATA_VERSION = "v3"` would label v2.1 results of `comparison.py` and `retraining.py` as v3 | minor | Yes, known before | `a49c9ae` (`comparison.py`). `retraining.py`: `05dc0fa` |
 | F9 | Review 2 | The churn band test covers R1b only, R1a has no test | minor | Rejected as a defect: R1a is a result, measured in step 6. The pipeline prints it | – |
 | F10 | Review 2 | `AGENTS.md` says 29 checks (now 32) and lists payments without `refund_date` | minor | Yes | with the write-up, step 9 |
 | G1 | Reviews 5a and 5b | `comparison.py:439`: populations are not compared with the training build or with each other. Pointed at the build, both are scored, its test users included | blocking | Yes. Needs a wrong path, but then the result is wrong without a warning | `33af59c` |
