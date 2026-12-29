@@ -8,6 +8,7 @@ import shutil
 import signal
 import subprocess
 import sys
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -734,23 +735,35 @@ class Interrupted(BaseException):
     """Like Ctrl-C: not an error that the code could handle."""
 
 
-def _stop(patch, module, name, call, after=False):
-    """The `call`-th call of `module.name` stops the run, before or after it has done its work."""
-    real, calls = getattr(module, name), []
+# The steps of saving, by what they do to the disk and not by the functions of comparison.py
+STEPS = {
+    "rename": [(os, "replace"), (shutil, "move")],
+    "write_text": [(Path, "write_text")],
+    "dump": [(comparison.joblib, "dump")],
+}
 
-    def stops(*args, **kwargs):
-        calls.append(args)
-        if len(calls) == call and not after:
-            raise Interrupted
-        result = real(*args, **kwargs)
-        if len(calls) == call:
-            raise Interrupted
-        return result
-    patch.setattr(module, name, stops)
+
+def _stop(patch, step, call, after=False):
+    """The `call`-th time of `step` stops the run, before or after it has done its work."""
+    calls = []
+
+    def stopping(real):
+        def stops(*args, **kwargs):
+            calls.append(args)
+            now = len(calls) == call
+            if now and not after:
+                raise Interrupted
+            result = real(*args, **kwargs)
+            if now:
+                raise Interrupted
+            return result
+        return stops
+    for owner, name in STEPS.get(step, [(comparison, step)]):
+        patch.setattr(owner, name, stopping(getattr(owner, name)))
 
 
 def _files(folder):
-    return {p.name: p.read_bytes() for p in folder.iterdir()}
+    return {str(p.relative_to(folder)): p.read_bytes() for p in folder.rglob("*") if p.is_file()}
 
 
 SMALL_V3 = dataclasses.replace(V3, seeds=SEEDS)
@@ -781,23 +794,25 @@ def small_run(v3, tmp_path_factory):
 
 
 @pytest.mark.parametrize(
-    "name, call, after",
+    "step, call, after",
     [
         ("fit_calibration", 7, False),  # nothing saved yet
-        ("_save_model", 1, False), ("_save_model", 3, True), ("_save_scores", 1, True),
-        *(("publish", call, False) for call in range(1, N_TRAIN_FILES + 1)),
-        ("publish", N_TRAIN_FILES, True),
+        ("_save_model", 1, False), ("_save_model", 3, True), ("dump", 3, True),
+        ("_save_scores", 1, False), ("_save_scores", 1, True),
+        ("write_text", 1, False), ("write_text", 1, True),
+        *(("rename", call, False) for call in range(1, N_TRAIN_FILES + 1)),
+        ("rename", N_TRAIN_FILES, True),
     ],
 )
-def test_train_can_stop_at_every_step(v3, small_run, tmp_path, monkeypatch, name, call, after):
+def test_train_can_stop_at_every_step(v3, small_run, tmp_path, monkeypatch, step, call, after):
     train, files = small_run
     out = tmp_path / "out"
     with monkeypatch.context() as patch:
-        _stop(patch, comparison, name, call, after)
+        _stop(patch, step, call, after)
         with pytest.raises(Interrupted):
             train(out)
 
-    complete = (name, call, after) == ("publish", N_TRAIN_FILES, True)
+    complete = (step, call, after) == ("rename", N_TRAIN_FILES, True)
     if complete:  # nothing is left to do, and `score` works
         with pytest.raises(FileExistsError, match="Already trained"):
             train(out)
@@ -835,17 +850,17 @@ def other_populations(v3, tmp_path_factory):
 
 
 @pytest.mark.parametrize(
-    "name, call, after, scored",
+    "step, call, after, scored",
     [
+        ("rename", 1, True, 0),  # the record of the populations is in place
         ("predict_all", 1, False, 0), ("_save_scores", 1, False, 0), ("_save_scores", 1, True, 0),
-        ("publish", 1, True, 0),  # the record of the populations is written
-        ("publish", 2, False, 0), ("publish", 2, True, 1),
-        ("predict_all", 2, False, 1), ("_save_scores", 2, True, 1),
-        ("publish", 3, False, 1), ("publish", 3, True, 2),
+        ("rename", 2, False, 0), ("rename", 2, True, 1),
+        ("predict_all", 2, False, 1), ("_save_scores", 2, False, 1), ("_save_scores", 2, True, 1),
+        ("rename", 3, False, 1), ("rename", 3, True, 2),
     ],
 )
 def test_score_can_stop_at_every_step(
-    v3, other_populations, tmp_path, monkeypatch, name, call, after, scored
+    v3, other_populations, tmp_path, monkeypatch, step, call, after, scored
 ):
     """Then only the same populations can be scored, and what is scored stays."""
     run = _unscored_run(v3, tmp_path)
@@ -853,15 +868,13 @@ def test_score_can_stop_at_every_step(
     (run / "build").symlink_to(v3[0] / "build")
     out = run / "out"
     with monkeypatch.context() as patch:
-        _stop(patch, comparison, name, call, after)
+        _stop(patch, step, call, after)
         with pytest.raises(Interrupted):
             comparison.main(["score", *_v3_options(run, "holdout")])
 
     def state():
-        return {p.name: (p.stat().st_mtime_ns, p.read_bytes()) for p in out.iterdir()}
+        return {name: ((out / name).stat().st_mtime_ns, data) for name, data in _files(out).items()}
     stopped = state()
-    first = {n for n in stopped if n.startswith("comparison_v3_predictions_5")}
-    assert len(first) == scored
     for folder, seeds in other_populations.values():
         options = ["score", "--comparison", "v3", "--output-dir", str(out), "--holdout-dir", str(folder)]
         with pytest.raises(FileExistsError, match="Scoring was started|Already scored"):
@@ -872,6 +885,8 @@ def test_score_can_stop_at_every_step(
         with pytest.raises(FileExistsError, match="Already trained"):
             comparison.main(["train", *_v3_options(run, "data")])
     assert state() == stopped
+    first = {n for n in stopped if n.startswith("comparison_v3_predictions_5")}
+    assert len(first) == scored
 
     if scored == 2:
         with pytest.raises(FileExistsError, match="Already scored"):
@@ -882,6 +897,25 @@ def test_score_can_stop_at_every_step(
     whole_run[V3.frozen_path.name] = (out / V3.frozen_path.name).read_bytes()  # only formatted differently
     assert _files(out) == whole_run
     assert {n: stopped[n] for n in first}.items() <= state().items()  # not scored again
+
+
+@pytest.mark.parametrize("step, call, after", [("write_text", 1, False), ("write_text", 1, True), ("rename", 1, False)])
+def test_score_can_stop_before_the_first_prediction(v3, tmp_path, monkeypatch, step, call, after):
+    """The record is not in place and nothing is predicted: the attempt is not used up."""
+    run = _unscored_run(v3, tmp_path)
+    (run / "new").symlink_to(v3[0] / "new")
+    before = _files(run / "out")
+    with monkeypatch.context() as patch:
+        _stop(patch, step, call, after)
+        patch.setattr(comparison, "predict_all", lambda *args: pytest.fail("predicted without a record"))
+        with pytest.raises(Interrupted):
+            comparison.main(["score", *_v3_options(run, "holdout")])
+    visible = {n: b for n, b in _files(run / "out").items() if not n.startswith(".")}
+    assert visible == before
+
+    comparison.main(["score", *_v3_options(run, "holdout")])
+    whole_run = {n: b for n, b in _files(v3[0] / "out").items() if n != "comparison_v3_results.json"}
+    assert _files(run / "out") == {**whole_run, V3.frozen_path.name: before[V3.frozen_path.name]}
 
 
 @pytest.mark.parametrize("problem", ["path", "version", "copy of the build", "columns", "infinite"])
