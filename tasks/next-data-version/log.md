@@ -6,7 +6,7 @@
 - Approval commit of spec and acceptance criteria: `22ec577` (2026-12-28). Changed once by the owner: `440bc92` (2026-12-28, F4).
   **Compare with `440bc92` to check that the criteria are unchanged**
 - Commit of the accepted acceptance tests (step 2): `3d50b0c` (accepted on 2026-12-28), corrected in `860507a`, `8fad48c` (F2, F7)
-  and `ac419a8` (F4). **Compare with `ac419a8`**
+  and `ac419a8` (F4), `94a5a37` (rounding in one C9 check). **Compare with `94a5a37`**
 - Checksums of `data/raw`, `data/processed` and `models` before the milestone, for C12: `scratch/v3_checks/checksums_before.txt`
   in the primary checkout, 488 files, SHA-256 of the list `edb7427e…`
 - Orca Run: `run_5d7fdbc5daf7`
@@ -79,7 +79,7 @@ left out of that check in this milestone.
 | 23 | One path in the reproduction commands | the writer of task 19 | `ctx_912592423405` (task `task_7643abd357a5`) | Succeeded, `ab5b15e` | Options checked by the coordinator. Merged as `9aff9a1` |
 | – | **Final check of the merged state** `9aff9a1` | coordinator | – | ruff; 516 uv tests on `scratch/v3`, only the 3 Spark files skipped; 81 Spark tests, none skipped; validator 32 of 32; `data/`, `models/` and `docs/` unchanged by the tests; the 488 files of C12 unchanged. Output in `scratch/v3_checks/final/` | PR to `develop`. The owner merges |
 | – | **PR #17** opened on 2026-12-29 | coordinator | – | The checks on GitHub fail: 1 of 460 tests, `test_c9_decay_profiles_are_the_ones_of_v2`. Not the data: the Mac rounds `low + range * random` once, GitHub's processor twice. Calculated in two steps here, the checksum is exactly GitHub's; 392 of 7,429 values differ by at most 5.6e-17 (`scratch/v3_checks/final/ci_rounding.py`) | Task 24 |
-| 24 | Make this test independent of the rounding, `workers/24-ci-rounding.md` | the author of the acceptance tests | `ctx_c7702a108649` (task `task_4ce9c375c624`) | running | C9 does not change. Then push and watch GitHub |
+| 24 | Make this test independent of the rounding, `workers/24-ci-rounding.md` | the author of the acceptance tests | `ctx_c7702a108649` (task `task_4ce9c375c624`) | Succeeded, `94a5a37`. `decay_floor` is rounded to 12 digits before the checksum; the expected value comes from the v2 code. Passes with both ways of rounding, fails for a change of 1e-6, another onset week or a missing user | **Accepted.** One test file changed, C9 not. The coordinator had calculated the same value. Merged and pushed |
 
 ### Questions of workers
 | Task | Question | Answer, and where it follows from |
@@ -122,6 +122,8 @@ name of the folder. And `src.dataset.validate` must pass on both populations dir
   happens, the owner decides, because the plan does not say what to do then.
 
 ### Noticed, for the write-up
+- After the write-up: `v3` generated on another type of processor can differ in the last digit of `decay_floor` (392 of 7,429 values, at
+  most 5.6e-17). Whether that changes a session was not examined. The saved `v3` and all results come from the owner's Mac.
 - Training on `v3`: the best epoch of the LSTM is the first one in 12 of 20 seeds; the ensemble uses XGBoost alone (weight 1.0) in 10
   of 20 seeds; recall at precision 0.75 on val varies a lot between the seeds (XGBoost 0.186–0.656).
 - `tests/test_windows.py:8` still speaks only of sessions "still running" at the cutoff. Wording.
@@ -202,4 +204,5 @@ populations 1001 and 1002. So R2 can go either way. Written down before the seed
 - **Found only by one reviewer:** 16 of 26. So the second reviewer was worth it.
 - **Three findings of the second round (G13–G15) and G16 were caused by fixes.** The recheck found them.
 - **Errors of the coordinator:** `--scale full` instead of `small` in the task of the build, found by the worker before anything was built.
+- **Found only by GitHub:** one test that depended on the rounding of the processor. No check on the Mac could see it.
 - **Errors found after the merge:** open.
