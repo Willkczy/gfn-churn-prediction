@@ -41,6 +41,7 @@ left out of that check in this milestone.
 | 2026-12-28 | F4: does a session that ends exactly at the cutoff count as ended? | No, only sessions that ended before it. Spec, C4 and its test change, before the real build and any training on it |
 | 2026-12-28 | Version label in `src/models/retraining.py` | Its own label, `v2.1-feature-fix`. Nothing else in the file changes |
 | 2026-12-28 | G16, open after both fix rounds of the comparison code | Accepted as a known gap. `src.dataset.validate` must pass on both populations directly before `score` |
+| 2026-12-29 | The seeds of the two test populations, asked after the freeze | "just choose for me". The coordinator did not pick them by hand but by a rule, see "Test seeds": **8773 and 7778** |
 
 ## Tasks
 | # | Task | Agent | Dispatch | Result | Next step and why |
@@ -119,8 +120,13 @@ name of the folder. And `src.dataset.validate` must pass on both populations dir
   `vs_baseline` features. The code divides raw values, so they stay in. Older than this milestone, not a change of `v3`.
 
 ### Open for the owner
-- **The two test seeds.** Not 7, 42, 1001 or 1002 (`acceptance.md`, refused by the code). Better also not 501 to 503: tests and reviewers
-  used them for small made-up populations.
+Nothing.
+
+### Test seeds
+**8773 and 7778**, written down on 2026-12-29 before any population was generated. Rule, fixed before it was run: the SHA-256 of
+`docs/model_comparison_v3_frozen.json` in commit `7579a8f` (`4efa421d72ede6f2…`), read in blocks of 8 hex digits from the left, each
+block modulo 9000 plus 1000; the first two different numbers that are not used up. So nobody chose them, and anybody can repeat it.
+The populations go to `scratch/v3_holdout/seed_8773` and `seed_7778`. They are scored once, whatever the result.
 
 ### Known before scoring
 Val ROC-AUC of XGBoost is 0.957 on `v3`, above the band of R2 (0.85–0.93). On `v2.1` it was 0.952 on val, and 0.922 and 0.910 on
