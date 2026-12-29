@@ -34,7 +34,7 @@ the sessions and the predicted users differ, so **the numbers here cannot be com
 | Hot weeks | 8, 9 | 2, 4, 6 | 4, 6 |
 
 - **R1:** 13.56% of all users (band 13–18%); 13.12% in train, 13.12% in val, 13.14% in test (band 12–18%).
-- Training used 34,009 users. The test split of `v3` was never scored.
+- Training used 34,009 users. The `v3` test split was never scored.
 - **Model seeds:** 42 and 0 to 18, so 20 per model.
 - **Test seeds:** nobody chose them. The rule was fixed before it was run: the SHA-256 of the frozen file in `7579a8f`, in
   blocks of 8 hex digits, each modulo 9000 plus 1000; the first two unused numbers.
@@ -116,13 +116,13 @@ Another model recomputed the results with its own code: labels from the raw sess
 recommendations and references. Means agree to rounding. Range ends agree within 0.002, with 3,072 resamples instead of 10,000.
 The closest call, A on 8773, ends at 0.0095 there and 0.0093 here.
 
-**It did not check** the training, the fitting of the calibration, how the split was made, or how the models produced their scores.
+**It did not check** the training, the calibration fit, how the split was made, or how the models produced their scores.
 
 ## Limits
 
 - **Training stops early in many runs.** The LSTM's best epoch is the first in 12 of 20 seeds. The ensemble is XGBoost alone
   (weight 1.0) in 10 of 20.
-- Week 8 is hot only in the training data. The effect was not isolated.
+- Week 8 is hot only in the training data. Its effect was not isolated.
 - All fixes were made at once; what each one changed is unknown.
 - Both populations test the same trained models. The ranges do not cover another draw of training users.
 - Limits of the data: `configs/data_design.md`, "Known limits". It is synthetic, so nothing here is about real players.
@@ -131,15 +131,15 @@ The closest call, A on 8773, ends at 0.0095 there and 0.0093 here.
 
 ## Reproduce
 
-`v3` is in `scratch/v3/`, the populations in `scratch/v3_holdout/`, the models and scores in `models/comparison_v3_*`. All of it is on the
-owner's Mac and not in git. Set `OMP_NUM_THREADS=1`.
+`v3` is in `scratch/v3/`, the populations in `scratch/v3_holdout/`, the models and scores in `models/comparison_v3_*`. All on the
+owner's Mac, not in git. Set `OMP_NUM_THREADS=1`.
 
 ```bash
-# The tables, from the saved scores. Writes models/comparison_v3_results.json again
+# The tables, from the saved scores. Rewrites models/comparison_v3_results.json
 uv run python -m src.evaluation.comparison_report --comparison v3 --data-dir scratch/v3 \
   --holdout-dir scratch/v3_holdout --holdout-seeds 7778 8773
 
-# The data again, in a new folder. Seed 42 is v3
+# The data again. Seed 42 is v3
 for s in 42 7778 8773; do
   B=scratch/repeat_data/seed_$s
   uv run python -m src.data_generation.run_all --scale small --seed $s --output-dir $B/raw
@@ -147,12 +147,17 @@ for s in 42 7778 8773; do
   uv run python -m src.dataset.pipeline --raw-dir $B/raw --processed-dir $B/processed
 done
 
-# Training and scoring again. Without --output-dir, train refuses
-uv run python -m src.models.comparison train --comparison v3 --data-dir scratch/v3 --output-dir scratch/repeat_v3
-uv run python -m src.dataset.validate --raw-dir scratch/v3_holdout/seed_7778/raw \
-  --processed-dir scratch/v3_holdout/seed_7778/processed    # the same for 8773, directly before score
-uv run python -m src.models.comparison score --comparison v3 --holdout-dir scratch/v3_holdout \
+# Training and scoring again. Stop if a validation fails
+uv run python -m src.models.comparison train --comparison v3 --data-dir scratch/repeat_data/seed_42 \
+  --output-dir scratch/repeat_v3
+for s in 7778 8773; do
+  B=scratch/repeat_data/seed_$s
+  uv run python -m src.dataset.validate --raw-dir $B/raw --processed-dir $B/processed
+done
+uv run python -m src.models.comparison score --comparison v3 --holdout-dir scratch/repeat_data \
   --holdout-seeds 7778 8773 --output-dir scratch/repeat_v3
+uv run python -m src.evaluation.comparison_report --comparison v3 --data-dir scratch/repeat_data/seed_42 \
+  --holdout-dir scratch/repeat_data --holdout-seeds 7778 8773 --output-dir scratch/repeat_v3
 ```
 
-Then the report with the same `--output-dir`. A repeat of the training was not tried.
+A repeat of the training was not tried.
