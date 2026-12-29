@@ -206,6 +206,9 @@ users still playing (+0.034 to +0.088), so "beats the old model" holds in both g
 
 ## Reproduce
 
+Since 2026-12-29 `data/` holds `v3`, and the feature and dataset code follows the rules of `v3`. For the numbers on this page, use a
+separate clone at commit `0f72681` and copy `scratch/v2.1/raw/` and `scratch/v2.1/processed/` into its `data/`. This was not tried.
+
 ```bash
 # In the Spark environment
 python -m src.feature_engineering.pipeline --input-dir data/raw --output-path DIR/weekly_features.parquet --obs-start-week 7

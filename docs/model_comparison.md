@@ -160,6 +160,9 @@ data version, and all models have to be trained again.
 
 ## Reproduce
 
+This page is about `v2.1`. Since 2026-12-29 `data/` holds `v3`, so set `GFN_DATA_DIR=scratch/v2.1` for the commands below. Without it,
+`train` and the report stop, because the data does not match.
+
 **The tables, from the saved scores.** Needs `models/comparison_v2_1_*` and the populations, built with the commands in the
 plan. No model is trained:
 
