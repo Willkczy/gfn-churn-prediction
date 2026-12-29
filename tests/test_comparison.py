@@ -434,7 +434,8 @@ def test_v3_results_hold_the_verdicts(v3):
         assert r["recommended"] in CANDIDATES
         saved = results["separation"]["populations"][p]
         assert saved["range"] == r["differences"]["lstm - xgb_weekly"]["pr_auc"]["range"]
-    assert band == comparison_report.auc_band_verdict(band["roc_auc"])
+    inside = {p: 0.85 <= mean <= 0.93 for p, mean in band["roc_auc"].items()}
+    assert (band["model"], band["inside"], band["met"]) == ("xgb", inside, all(inside.values()))
     word = "met" if band["met"] else "missed"
     assert results["data_acceptance"].startswith(f"AUC band 0.85-0.93 {word} ")
     assert "waived" not in json.dumps(results)
@@ -458,23 +459,24 @@ def test_v3_reference_without_a_model(v3):
         assert set(r["scores"]) == set(MODELS)  # so the rule never sees the reference
 
 
-def test_a_perfect_reference_without_a_model_is_not_recommended():
-    """It ranks everybody correctly and the models only guess, and still a model is recommended."""
-    rng = np.random.default_rng(0)
-    y = pd.Series(np.arange(300) % 4 == 0, index=[f"U{i}" for i in range(300)], dtype=int)
-    in_group = np.arange(300) < 100
-    calibration = {"slope": 1.0, "intercept": 0.0}
-    frozen = {"seeds": [0, 1], "train_churn_rate": 0.25,
-              "models": {m: dict.fromkeys("01", {"calibration": calibration}) for m in MODELS}}
-    guesses = {f"{m}_seed{s}": rng.random(300) for m in MODELS for s in (0, 1)}
-    predictions = pd.DataFrame({"y_true": y, **guesses}, index=y.index)
-
-    compared = comparison_report.compare_models(predictions, in_group, frozen, 20, n_jobs=1)
-    reference = comparison_report.score_fewest_sessions(y, 5 - 4 * y, in_group, 0.25, 20)
-
-    assert reference["pr_auc"]["value"] == reference["recall_at_share"]["value"] == 1
-    assert compared["scores"][compared["best"]]["pr_auc"]["mean"] < 0.5
-    assert compared["recommended"] in CANDIDATES
+def test_the_reference_has_no_effect_on_anything_else(v3, tmp_path, monkeypatch):
+    """The same report with a reference that is always right."""
+    root, _, results = v3
+    perfect = dict.fromkeys(("pr_auc", "roc_auc", "recall_at_share", "group_roc_auc"),
+                            {"value": 1.0, "range_users_only": (1.0, 1.0)})
+    monkeypatch.setattr(comparison_report, "score_fewest_sessions", lambda *args: perfect)
+    paths = comparison.output_paths(root / "out", V3)
+    changed = comparison_report.report(
+        root / "new", **paths, results_path=tmp_path / "results.json", holdout_seeds=HOLDOUTS,
+        train_raw_dir=root / "build" / "raw", processed_dir=root / "build" / "processed",
+        n_resamples=60, setup=V3,
+    )
+    changed = json.loads(json.dumps(changed))
+    results = json.loads(json.dumps(results))  # a copy
+    for seed in map(str, HOLDOUTS):
+        assert changed["populations"][seed].pop("reference_fewest_sessions")["pr_auc"]["value"] == 1
+        assert results["populations"][seed].pop("reference_fewest_sessions")["pr_auc"]["value"] < 1
+    assert changed == results
 
 
 def test_v3_is_trained_and_scored_only_once(v3):
@@ -686,6 +688,46 @@ def test_the_report_needs_the_data_of_the_training(v3, tmp_path):
     assert (out / "comparison_v3_results.json").read_bytes() == before
 
 
+@pytest.mark.parametrize("wrong", ["501", "502", "training"])
+def test_the_report_needs_the_raw_data_of_the_scored_users(v3, tmp_path, wrong):
+    """All populations have the same user_ids, so nothing else would show it."""
+    shutil.copytree(v3[0] / "out", tmp_path / "out")
+    before = (tmp_path / "out" / "comparison_v3_results.json").read_bytes()
+    folders = {"501": v3[0] / "new/seed_501", "502": v3[0] / "new/seed_502", "training": v3[0] / "build"}
+    copies = {"501": "new/seed_501", "502": "new/seed_502", "training": "build"}
+    for name, copy in copies.items():
+        other = "502" if name == "501" else "501"
+        (tmp_path / copy).mkdir(parents=True)
+        (tmp_path / copy / "processed").symlink_to(folders[name] / "processed")
+        (tmp_path / copy / "raw").symlink_to(folders[other if name == wrong else name] / "raw")
+
+    with pytest.raises(ValueError, match=f"{copies[wrong]}/raw does not belong to these users"):
+        comparison_report.main(_v3_options(tmp_path, "data", "holdout"))
+    assert (tmp_path / "out" / "comparison_v3_results.json").read_bytes() == before
+
+
+def test_the_v2_1_report_checks_the_raw_data_too(trained, tmp_path):
+    root, raw, processed, paths, _ = trained
+    (tmp_path / f"seed_{NEW}").mkdir()
+    (tmp_path / f"seed_{NEW}" / "raw").symlink_to(raw)
+    with pytest.raises(ValueError, match="does not belong to these users"):
+        comparison_report.report(tmp_path, **paths, results_path=tmp_path / "results.json",
+                                 train_raw_dir=raw, processed_dir=processed, n_resamples=5)
+    assert not (tmp_path / "results.json").exists()
+
+
+@pytest.mark.parametrize("seeds", [["1001"], ["501", "502"], ["1001", "1002", "501"]])
+def test_v2_1_keeps_its_two_populations(tmp_path, seeds):
+    """Otherwise its report replaces the saved results with those of other populations."""
+    results = tmp_path / "comparison_v2_1_results.json"
+    results.write_text("saved")
+    options = ["--output-dir", str(tmp_path), "--holdout-seeds", *seeds]
+    for main, step in ((comparison_report.main, []), (comparison.main, ["score"])):
+        with pytest.raises(ValueError, match=r"populations of v2.1-feature-fix are \(1001, 1002\)"):
+            main([*step, *options])
+    assert results.read_text() == "saved"
+
+
 # --- One run at a time, and a run that was interrupted ---
 
 class Interrupted(Exception):
@@ -890,6 +932,7 @@ def test_v3_results_are_logged_with_their_own_labels(v3, monkeypatch):
         assert run["tags"]["data_acceptance"] == results["data_acceptance"]
         assert all(path.is_file() for path in run["artifacts"])
     assert logged[-1]["model_name"] == "comparison_v3"
+    assert logged[-1]["params"]["n_resamples"] == 60  # the number used, not the default
     assert logged[-1]["tags"]["auc_band_met"] == str(results["auc_band"]["met"])
     assert logged[-1]["tags"]["lstm_vs_xgb_weekly"] == results["separation"]["verdict"]
 

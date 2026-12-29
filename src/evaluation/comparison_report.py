@@ -86,6 +86,7 @@ GROUP = "about_to_churn"
 # because its package needs pyspark.
 BASELINE_END = pd.Timestamp("2024-01-29")
 RECENT_WEEKS = (pd.Timestamp("2024-02-12"), pd.Timestamp("2024-02-26"))  # weeks 7-8, end exclusive
+PREDICTION_END = pd.Timestamp("2024-03-11")  # end of weeks 9-10, exclusive
 
 
 def results_path_in(models_dir: Path, setup: Comparison = V2_1) -> Path:
@@ -246,7 +247,7 @@ def score_fewest_sessions(
     users only, there is no seed. The users drawn are the same as for the models. There is no
     Brier score, because a number of sessions is not a probability.
     """
-    score = -recent_sessions.reindex(y.index, fill_value=0).to_numpy(dtype=float)
+    score = -recent_sessions.loc[y.index].to_numpy(dtype=float)  # every predicted user has some
     scorer = ModelScorer(y.to_numpy(), score, score, in_group, share)
     point = scorer(np.ones(len(y), dtype=np.int64))
     samples = resample_users([scorer], len(y), n_resamples, RESAMPLING_SEED)[:, 0]
@@ -277,6 +278,25 @@ def add_v3_results(results: dict) -> None:
     )
 
 
+def _sessions_of(raw_dir: Path, y: pd.Series, setup: Comparison) -> pd.DataFrame:
+    """The raw sessions, only if they belong to the users with the labels `y`.
+
+    Every population has the same user_ids, so another folder would go unnoticed. Its sessions do not
+    give the same labels, though.
+    """
+    sessions = pd.read_parquet(raw_dir / "session_logs.parquet", columns=["user_id", "start_time"])
+    start = sessions["start_time"]
+    first, cutoff = RECENT_WEEKS
+    later = sessions.loc[(start >= cutoff) & (start < PREDICTION_END), "user_id"]
+    wrong = int((y.astype(bool) == y.index.isin(later)).sum())
+    if setup.is_v3:
+        recent = sessions.loc[(start >= first) & (start < cutoff), "user_id"]
+        wrong += int((~y.index.isin(recent)).sum())
+    if wrong:
+        raise ValueError(f"{raw_dir} does not belong to these users: {wrong:,} do not match")
+    return sessions
+
+
 def _persona(raw_dir: Path) -> pd.Series:
     users = pd.read_parquet(raw_dir / "users.parquet", columns=["user_id", "persona"])
     return users.set_index("user_id")["persona"]
@@ -299,6 +319,7 @@ def report(
     require_finished(models_dir, "score", setup)
     _, train_labels = load_xgb_split("train", processed_dir)
     require_training_data(processed_dir, train_labels, frozen)
+    _sessions_of(train_raw_dir, train_labels, setup)
     train_rates = persona_churn_rates(train_labels, _persona(train_raw_dir))
 
     results = {
@@ -313,10 +334,8 @@ def report(
         raw_dir = holdout_dir / f"seed_{holdout_seed}" / "raw"
         predictions = pd.read_parquet(predictions_path(models_dir, holdout_seed, setup))
         predictions = predictions.set_index("user_id")
+        sessions = _sessions_of(raw_dir, predictions["y_true"], setup)
         persona = _persona(raw_dir)
-        sessions = pd.read_parquet(
-            raw_dir / "session_logs.parquet", columns=["user_id", "start_time"]
-        )
         early = sessions[sessions["start_time"] < BASELINE_END]
         in_group = (persona.loc[predictions.index] == GROUP).to_numpy()
         y = predictions["y_true"]
@@ -440,7 +459,7 @@ def log(
     run_ids.append(
         log_run(
             model_name=setup.prefix,
-            params={"seeds": str(frozen["seeds"]), "margin": MARGIN, "n_resamples": N_RESAMPLES},
+            params={"seeds": str(frozen["seeds"]), **{k: results[k] for k in ("margin", "n_resamples")}},
             metrics={
                 f"test_{s}_mean_{name}": {k: v["mean"] for k, v in r["scores"][name].items()}
                 for s, r in populations.items()

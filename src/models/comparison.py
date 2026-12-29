@@ -461,6 +461,10 @@ def check_holdout_seeds(
     forbidden = sorted(set(seeds) & set(setup.forbidden_holdout_seeds))
     if forbidden:
         raise ValueError(f"Generator seeds {forbidden} are already used and must not be scored")
+    if setup.holdout_seeds and sorted(seeds) != sorted(setup.holdout_seeds):
+        raise ValueError(
+            f"The populations of {setup.data_version} are {setup.holdout_seeds}, not {seeds}"
+        )
     if setup.is_v3 and (len(seeds) != N_HOLDOUTS or len(set(seeds)) != N_HOLDOUTS):
         raise ValueError(f"Give the generator seeds of {N_HOLDOUTS} different populations: {seeds}")
     return seeds
@@ -577,7 +581,7 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
     )
     parser.add_argument(
         "--holdout-seeds", type=int, nargs="+", metavar="SEED",
-        help="generator seeds of the populations (v2.1: default 1001 1002)",
+        help="generator seeds of the populations (v2.1: always 1001 1002)",
     )
     parser.add_argument(
         "--output-dir", type=Path,
