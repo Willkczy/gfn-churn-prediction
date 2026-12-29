@@ -416,12 +416,15 @@ def test_payments_from_before_v3_fail_the_check_and_do_not_crash(data):
     assert failures == {"raw_refund_dates_match_status": "payments has no column refund_date"}
 
 
-def test_a_session_ending_exactly_at_the_cutoff_has_ended(data):
-    """Then the week has a value, so the nulls of the fixture are wrong."""
+@pytest.mark.parametrize(
+    "end, ended", [("2024-02-25 23:59:59", True), ("2024-02-26 00:00", False), ("2024-02-26 00:00:01", False)]
+)
+def test_a_session_has_ended_only_before_the_cutoff(data, end, ended):
+    """If it has, the week needs a value and the nulls of the fixture are wrong."""
     running = data.sessions["user_id"] == STILL_RUNNING
     last = data.sessions.index[running].max()
-    data.sessions.loc[last, "end_time"] = pd.Timestamp("2024-02-26 00:00")
-    assert set(run_checks(data)) == {"weekly_streaming_nulls_match_inactive_weeks"}
+    data.sessions.loc[last, "end_time"] = pd.Timestamp(end)
+    assert set(run_checks(data)) == ({"weekly_streaming_nulls_match_inactive_weeks"} if ended else set())
 
 
 @pytest.mark.parametrize("start, predicted", [("2024-02-12 00:00", True), ("2024-02-11 22:00", False)])

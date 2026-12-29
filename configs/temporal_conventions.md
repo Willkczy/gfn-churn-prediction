@@ -89,8 +89,9 @@ Features may only use what is known at the end of week 8.
   low compared with the other weeks.
 - **Values known only at the end of a session** (exit type, disconnects, frame drops, average latency, …)
   are single values for the whole session and cannot be split at the cutoff. Since `v3` the eight quality columns use
-  only sessions with `end_time` ≤ cutoff. A session that ends exactly at the cutoff counts. If no session of a week has
-  ended, the columns are null.
+  only sessions with `end_time` < cutoff. A session that ends exactly at the cutoff does not count, because a session that
+  starts at the cutoff may have ended it. If no session of a week ended before the cutoff, the columns are null. All other
+  features keep a session that ends at the cutoff.
 - *Up to `v2.1` this was a leak:* a session still running at the cutoff counted with what happened after it, 19,267
   sessions of 13,855 users in the standard window. It is small (see "Second review" in `docs/model_comparison.md`).
 - **Refunds count from their own date.** A payment is refunded only if `refund_date` < cutoff (since `v3`). Refunded on

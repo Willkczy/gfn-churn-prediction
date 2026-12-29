@@ -288,10 +288,10 @@ def _require_null_iff_no_sessions(d: Datasets, cols: list[str]) -> str:
 
 @check
 def weekly_streaming_nulls_match_inactive_weeks(d: Datasets) -> str:
-    """Null exactly without a session that ended by the cutoff, counted from the raw sessions."""
+    """Null exactly without a session that ended before the cutoff, counted from the raw sessions."""
     first, cutoff = pd.Timestamp(d.windows.obs_start), pd.Timestamp(d.windows.obs_end)
     ended = _starts_between(d, first, cutoff)
-    ended = ended[ended["end_time"] <= cutoff]
+    ended = ended[ended["end_time"] < cutoff]
     week = (ended["start_time"] - first).dt.days // 7 + 1
     has_ended = pd.MultiIndex.from_frame(d.weekly[["user_id", "week_num"]]).isin(
         pd.MultiIndex.from_arrays([ended["user_id"], week]).unique()
@@ -306,7 +306,7 @@ def weekly_streaming_nulls_match_inactive_weeks(d: Datasets) -> str:
     only_running = int((~has_ended & (d.weekly["weekly_session_count"] > 0)).sum())
     return (
         f"{len(cols)} columns null in exactly the {int((~has_ended).sum()):,} weeks without an "
-        f"ended session, {only_running:,} of them with a session still running"
+        f"ended session, {only_running:,} of them with a session that runs to the cutoff or beyond"
     )
 
 

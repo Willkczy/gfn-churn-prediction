@@ -301,7 +301,7 @@ at once, so nothing here says what one of them changes on its own.
 | Third monthly payment of about_to_churn users | nobody skips it | skipped with a 50% chance |
 | Subscription events | impossible orders, events after a cancel | every event is possible after the one before it |
 | Refunds | no date | `refund_date`; count only if before the cutoff |
-| Quality features | include sessions still running at the cutoff | only sessions that ended by the cutoff |
+| Quality features | include sessions still running at the cutoff | only sessions that ended before the cutoff, not exactly at it: a session starting then may have ended it |
 | Predicted users | everybody | users with a session in the last two weeks before the cutoff |
 
 **What stays the same.** No parameter of the personas, the streaming quality, the exit weights or the decay changes. For the
@@ -328,6 +328,6 @@ before 2024-02-26 00:00. Whoever has not played for two weeks has already left w
 - `current_tier_numeric` is the tier at the start of the 12 weeks, not the current one.
 - `tier_changes_count` also counts renewals.
 - Payments use the starting tier and continue after a cancel.
-- The LSTM gets 0 for the quality columns of a week without a value (0 ms latency, 0 fps). Since v3 this includes weeks whose
-  only sessions were still running at the cutoff.
+- The LSTM gets 0 for the quality columns of a week without a value (0 ms latency, 0 fps). Since v3 this includes weeks with
+  sessions of which none ended before the cutoff.
 - All about_to_churn users start to leave in weeks 6–8. There is no later wave.

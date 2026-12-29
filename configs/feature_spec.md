@@ -9,7 +9,7 @@
 > `avg_session_duration_min`, `total_playtime_min`, `session_regularity`, `total_playtime_min_norm`,
 > `playtime_wow_change`, `playtime_vs_baseline`, `playtime_slope`, `top_game_concentration`,
 > `daily_playtime_std`, `daily_playtime_cv` and `session_duration_std`.
-> What is known only when a session ends (section 3) and refunds (section 6) have their own cutoff rule.
+> What is known only when a session ends (section 3, only sessions that ended before the cutoff) and refunds (section 6) have their own cutoff rule.
 
 ## 1. Session Patterns
 - [x] `weekly_session_count` — sessions per week
@@ -40,10 +40,10 @@
 **Note**: Week 1–4 is a historical baseline for trend features — detecting decline relative to the user's own prior activity, not just cross-user comparison.
 
 ## 3. Streaming Quality
-Only sessions with `end_time` ≤ cutoff (since `v3`). Their values cover the whole session, so for one that is still running
-at the cutoff they are not known yet. A session that ends exactly at the cutoff counts. A week with sessions but no ended one is
-**null** in these eight columns, like a week without sessions. All other sections keep the running sessions, with their minutes
-before the cutoff.
+Only sessions with `end_time` < cutoff (since `v3`). Their values cover the whole session, so for one that is still running
+at the cutoff they are not known yet. A session that ends exactly at the cutoff does not count, because a session that starts
+at the cutoff may have ended it. A week with sessions, none of which ended before the cutoff, is **null** in these eight columns,
+like a week without sessions. All other sections keep these sessions, with their minutes before the cutoff.
 
 - [x] `avg_latency` — mean latency across sessions
 - [x] `avg_fps` — mean frame rate
