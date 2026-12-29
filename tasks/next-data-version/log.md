@@ -56,7 +56,7 @@ left out of that check in this milestone.
 | 10 | **Fix round 2, the last one, of the comparison code** (step 5), `workers/10-fix-2-comparison.md`: G12–G15 | the implementer | `ctx_aaf0e1d21af4` (task `task_9c8b7e9bebeb`) | Succeeded, `0e3ece9`, `99e17cc`. G12–G15 fixed: the populations and a fingerprint of their data are written down before the first prediction, and each file is renamed into place. 504 uv tests pass, only the 3 Spark files skipped; 25 safeguards removed one at a time are all caught; the v2.1 report is byte-identical. Unasked: `score` checks the features before it writes the record, the report checks both raw folders first | Scope clean. The coordinator repeated the 125 comparison tests. Recheck in 11a and 11b |
 | 11a | Last recheck of review 5a, `workers/11-recheck-2-comparison.md`, at `99e17cc` | the reviewer of 5a | `ctx_cbe4f3dac360` (task `task_8bfa0cbb760d`) | G12 and G13 fixed, also in variations; correct runs recover after a stop at any rename. One new finding caused by the fix: G16 | **Owner decides about G16** |
 | 11b | Last recheck of review 5b, same brief, at `99e17cc` | the reviewer of 5b | `ctx_46ce4a08ca5c` (task `task_92d96dd50b8b`) | G13–G15 fixed; `train` and `score` finish with the same command after a stop at every moment tried, also by SIGKILL. One new finding, the same as G16, rated minor | **Both fix rounds are used up. Open in the comparison code: only G16, for the owner** |
-| 12 | Corrections to the acceptance tests, `workers/12-acceptance-tests-2.md`: F2 and F7, on top of `99e17cc`. Without F4 | the author of the acceptance tests | `ctx_eeba909afd8c` (task `task_68127782d37a`) | running | The criteria do not change |
+| 12 | Corrections to the acceptance tests, `workers/12-acceptance-tests-2.md`: F2 and F7, on top of `99e17cc`. Without F4 | the author of the acceptance tests | `ctx_eeba909afd8c` (task `task_68127782d37a`) | Succeeded, `860507a` (F2), `8fad48c` (F7), on branch `Willkczy/v3-acceptance-tests-2`. The same weakness closed in the checks for C4, C6 and C8. The implementation passes: 513 uv tests, only the 3 Spark files skipped; 77 Spark tests, none skipped | **Accepted.** Only the four acceptance-test files changed, no criterion. The coordinator repeated 94 acceptance tests and the mistyped folder (exit 2). **The next change to the code goes on top of `8fad48c`** |
 
 ### Questions of workers
 | Task | Question | Answer, and where it follows from |
@@ -79,9 +79,8 @@ left out of that check in this milestone.
 In the primary checkout, not in git: evidence of tasks 1 and 2 in `scratch/v3_checks/`, the trial build (seed 7, read only) in
 `scratch/v3_trial_seed7/`, its checksums in `scratch/v3_checks/trial_seed7.sha256`.
 
-### To do for the author of the acceptance tests, in one task
-- F2: an event without a date must break a rule of C7.
-- F7: `tests/test_v3_build.py` run alone, and `tests/test_v3_features_spark.py`, must not end with exit 0 on a mistyped `GFN_DATA_DIR`.
+### To do for the author of the acceptance tests
+F2 and F7 are done (task 12). Left:
 - F4, if the owner agrees: a session that ends exactly at the cutoff does not count.
 
 ### Commands for steps 6 and 7
@@ -117,12 +116,12 @@ name of the folder. And `src.dataset.validate` must pass on both populations dir
 | # | Found by | Finding | Severity | Confirmed? | Fixed in |
 |---|---|---|---|---|---|
 | F1 | Review 1 | `validate.py:162`: the validator accepts two cancels of one user and a downgrade in the first half of the window | blocking | Yes. The trial build has no such case (C7 checks it); the gap is in the validator. Review 2 found the second cancel too (minor) | `9e9a992` |
-| F2 | Review 1 | `tests/test_v3_rules.py:231`: an event without a date passes C7 and the validator | important | Yes. The generator never makes one. The test file may only be changed by its author | `9e9a992` (validator). Acceptance test: open, its author |
+| F2 | Review 1 | `tests/test_v3_rules.py:231`: an event without a date passes C7 and the validator | important | Yes. The generator never makes one. The test file may only be changed by its author | `9e9a992` (validator), `860507a` (acceptance test) |
 | F3 | Review 1 | `generate_payments.py:77`: without any refund, `refund_date` is saved with type null instead of date | blocking | Yes, with a population of one user | `4966a3a` |
 | F4 | Reviews 1 and 2 | A session starting exactly at the cutoff cuts a running one to end exactly at the cutoff. That one then counts as ended, so its quality columns depend on the prediction window. The code follows the spec; the spec has the gap | important | Yes. One user of 50,000 in the trial build (U031986). C3 cannot see it, because it changes the tables after generation | **Owner decides**, see below |
 | F5 | Review 1 | `configs/feature_spec.md` describes `vs_baseline`, the slope and `new_game_trial_rate` differently from the code | minor | Text confirmed; older than this change. Changing features is out of scope, so the text has to follow the code | `0e608e2` |
 | F6 | Review 1 | `configs/data_design.md:137` calls cancels a strong churn signal, but none is dated before the cutoff | minor | Yes, older than this change | `d70870b` |
-| F7 | Review 2 | `src/paths.py:19`: a mistyped `GFN_DATA_DIR` skips all `data` tests with exit 0 | minor | Yes, 56 skipped, exit 0 | `e2e5cb1` |
+| F7 | Review 2 | `src/paths.py:19`: a mistyped `GFN_DATA_DIR` skips all `data` tests with exit 0 | minor | Yes, 56 skipped, exit 0 | `e2e5cb1`, `8fad48c` (acceptance tests) |
 | F8 | Review 2 | `DATA_VERSION = "v3"` would label v2.1 results of `comparison.py` and `retraining.py` as v3 | minor | Yes, known before | `comparison.py`: `a49c9ae`. `retraining.py`: **owner decides**, see above |
 | F9 | Review 2 | The churn band test covers R1b only, R1a has no test | minor | Rejected as a defect: R1a is a result, measured in step 6. The pipeline prints it | – |
 | F10 | Review 2 | `AGENTS.md` says 29 checks (now 32) and lists payments without `refund_date` | minor | Yes | with the write-up, step 9 |
