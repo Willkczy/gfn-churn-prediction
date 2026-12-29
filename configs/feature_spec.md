@@ -2,12 +2,14 @@
 
 > Features computed at **weekly granularity** over the 4-week observation window (week 5–8).
 > Baseline period: week 1–4. Prediction window: week 9–10 (zero sessions → churn = 1).
+> Describes data version `v3`; what was different before is marked.
 >
 > **Prediction cutoff:** all durations stop at 2024-02-26 00:00. A session still running then counts in
 > week 8 with its minutes up to the cutoff only (`temporal_conventions.md` §2). This concerns
 > `avg_session_duration_min`, `total_playtime_min`, `session_regularity`, `total_playtime_min_norm`,
 > `playtime_wow_change`, `playtime_vs_baseline`, `rolling_avg_playtime_slope`, `top_game_concentration`,
 > `daily_playtime_std`, `daily_playtime_cv` and `session_duration_std`.
+> What is known only when a session ends (section 3) and refunds (section 6) have their own cutoff rule.
 
 ## 1. Session Patterns
 - [x] `weekly_session_count` — sessions per week
@@ -36,6 +38,11 @@
 **Note**: Week 1–4 is a historical baseline for trend features — detecting decline relative to the user's own prior activity, not just cross-user comparison.
 
 ## 3. Streaming Quality
+Only sessions with `end_time` ≤ cutoff (since `v3`). Their values cover the whole session, so for one that is still running
+at the cutoff they are not known yet. A session that ends exactly at the cutoff counts. A week with sessions but no ended one is
+**null** in these eight columns, like a week without sessions. All other sections keep the running sessions, with their minutes
+before the cutoff.
+
 - [x] `avg_latency` — mean latency across sessions
 - [x] `avg_fps` — mean frame rate
 - [x] `frame_drop_rate` — AVG(total_frame_drops) per session (simplified)
@@ -58,9 +65,14 @@
 - [x] `session_duration_std` — std of individual session lengths
 
 ## 6. Subscription & Payment
-- [x] `current_tier_numeric` — free=0, priority=1, ultimate=2
+Refunds (since `v3`): a payment counts as refunded only if `refund_date` < cutoff. If it is refunded on or after the cutoff, it
+is still a successful payment when the prediction is made: it counts in `total_spend_last_4w` and `days_since_last_payment`, and
+not in `refund_count`. The columns cover payments *made* in the observation window. Raw payments without the column
+`refund_date` (data before `v3`) are refused.
+
+- [x] `current_tier_numeric` — free=0, priority=1, ultimate=2. The tier at the start of the 12 weeks, despite the name
 - [x] `days_since_signup` — account age
-- [x] `tier_changes_count` — total subscription changes
+- [x] `tier_changes_count` — number of subscription events in the observation window, renewals included
 - [x] `has_downgraded` — binary: ever downgraded
 - [x] `total_spend_last_4w` — total payment amount in observation window
 - [x] `payment_count_last_4w` — number of payments
@@ -71,6 +83,9 @@
 
 ## 7. Output Formats
 
+`weekly_features.parquet` holds every user. The XGBoost and LSTM files hold only the **predicted users**: at least one session
+that starts in the last 14 days before the cutoff (since `v3`, see `data_design.md`, "Who is predicted").
+
 ### XGBoost (aggregated)
 Single row per user. Aggregation strategy by feature type:
 - **Mean** (22 cols): behavioral features averaged across 4 weeks
@@ -78,21 +93,22 @@ Single row per user. Aggregation strategy by feature type:
 - **Static** (10 cols): user-level features (tier, spend, payment counts) — same all 4 weeks
 - **Slope** (1 col): `playtime_slope` — linear slope of total_playtime across weeks 1-4
 
-NaN handling: left as-is (XGBoost handles NaN natively for `days_since_last_payment`, `payment_frequency_change`, baseline ratios).
+NaN handling: left as-is (XGBoost handles NaN natively for `days_since_last_payment`, `payment_frequency_change`, baseline ratios). The means skip the weeks without a value.
 
 ### LSTM (sequential)
 `(users, 4, num_features)` 3D tensor — one vector per week, 4 weeks.
 
-NaN fill strategy: `wow_change`/`new_game_trial_rate` → 0, `vs_baseline` → 1.0, `days_since_last_payment` → -1, remaining → 0.
+NaN fill strategy: `wow_change`/`new_game_trial_rate` → 0, `vs_baseline` → 1.0, `days_since_last_payment` → -1, remaining → 0. So the quality columns of a week without an ended session are 0, which is not
+a real value (0 ms latency, 0 fps).
 
 ### Output files
 Stratified by `churn` label, seed=42, 70/15/15 split. Same `user_id` partition
 across both formats (a user in xgboost_train is also in lstm_train).
 
-- `data/processed/xgboost_{train,val,test}.parquet` — flat, 35K / 7.5K / 7.5K rows
+- `data/processed/xgboost_{train,val,test}.parquet` — flat. Up to `v2.1`: 35K / 7.5K / 7.5K rows, all users
 - `data/processed/lstm_{train,val,test}.npz` — arrays: `X`, `y`, `user_ids`, `feature_names`
 
-Churn rate is ~13.6% in each split (stratification preserved).
+The churn rate is the same in each split (stratification preserved). Up to `v2.1` it is ~13.6%, for all users.
 
 ## Design Decisions
 - `wow_change` features: week 1 = null (no prior week to compare)
