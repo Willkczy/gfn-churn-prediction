@@ -76,6 +76,8 @@ left out of that check in this milestone.
 | 20 | Review of the claims (step 9), `workers/20-review-claims.md`, worktree `v3-review-claims`, at `876e1bc` | codex, `gpt-6.3-astra`, medium (as proposed to the owner with the spec) | `ctx_654ab3e7bbd4` (task `task_f0f17aab13d7`) | Nothing blocking, no result number wrong, the miss of R2 stated everywhere. Five important points, among them: the "Never claim" row about future information was weakened for `v3`; "78% of all churners" holds only for the predicted ones (all: 74.5% and 75.2%); sentences about the signal in about_to_churn say more than the numbers. Six minor ones | The coordinator counted the shares and the AFK sessions again: right. All sent to the writer, task 21 |
 | 21 | Corrections of the write-up, `workers/21-fix-claims.md` | the writer of task 19 | `ctx_ae59797ce78b` (task `task_6c0b4e8a7a17`) | Succeeded, `3a44dde..c3f842f`. All 11 points corrected. "Never claim": the general row about future information is back with a longer reason, four rows added, none removed. The corrected Spark command ran on `v3`: 81 passed | Only the six named Markdown files changed. Recheck in task 22 |
 | 22 | Recheck of the claims, `workers/22-recheck-claims.md`, at `c3f842f` | the reviewer of task 20 | `ctx_634573265472` (task `task_437581071dae`) | All findings corrected. One minor slip from the correction: the reproduction commands rebuild the data in one folder and read another | Sent to the writer as a short message, checked by the coordinator. Then merge and PR |
+| 23 | One path in the reproduction commands | the writer of task 19 | `ctx_912592423405` (task `task_7643abd357a5`) | Succeeded, `ab5b15e` | Options checked by the coordinator. Merged as `9aff9a1` |
+| – | **Final check of the merged state** `9aff9a1` | coordinator | – | ruff; 516 uv tests on `scratch/v3`, only the 3 Spark files skipped; 81 Spark tests, none skipped; validator 32 of 32; `data/`, `models/` and `docs/` unchanged by the tests; the 488 files of C12 unchanged. Output in `scratch/v3_checks/final/` | PR to `develop`. The owner merges |
 
 ### Questions of workers
 | Task | Question | Answer, and where it follows from |
@@ -188,8 +190,14 @@ populations 1001 and 1002. So R2 can go either way. Written down before the seed
 | G16 | Rechecks 11a and 11b | `comparison.py:612–618`: the columns of the weekly table are not checked before the populations are written down. With week 1 missing in the second population, the first is scored, the second fails, and the repaired file is refused as other data. The run cannot be finished | important | Yes, by the script's output and the code. No wrong result, it stops with an error. `src.dataset.validate` finds the missing week (4 of 32 checks fail; tried by the coordinator). It does not find week numbers stored as float, but that case can be repaired | Accepted by the owner on 2026-12-28, with the validator directly before `score` |
 
 ## Freeze
-- Commit: `<hash>`; model checksums: `<file>`
-- Test seed, picked by the owner after the freeze: `<seed>`, on YYYY-MM-DD
+- Commit: `7579a8f`; model checksums: in `docs/model_comparison_v3_frozen.json`, and all 82 files in `scratch/v3_checks/models_v3.sha256`
+- Test seeds, after the freeze: 8773 and 7778, on 2026-12-29. The owner left the choice to the coordinator, who used a rule ("Test seeds")
 
 ## Was it worth it?
-Fix rounds: · Findings confirmed / rejected: · Found only by one reviewer: · Errors found after the merge:
+- **Fix rounds:** 2 for the data part, 2 for the comparison code (the limit in both), 1 for the write-up.
+- **Findings confirmed / rejected:** 25 / 1 (F9). Of the confirmed ones, two were accepted as they are (G11, G16). The review of the
+  write-up had 11 more points, all confirmed.
+- **Found only by one reviewer:** 16 of 26. So the second reviewer was worth it.
+- **Three findings of the second round (G13–G15) and G16 were caused by fixes.** The recheck found them.
+- **Errors of the coordinator:** `--scale full` instead of `small` in the task of the build, found by the worker before anything was built.
+- **Errors found after the merge:** open.
