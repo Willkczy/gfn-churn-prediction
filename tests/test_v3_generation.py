@@ -200,6 +200,13 @@ def checksum(table: pd.DataFrame) -> str:
     return hashlib.sha256(text.encode()).hexdigest()
 
 
+def profiles_checksum(profiles: pd.DataFrame) -> str:
+    """With decay_floor rounded to 12 digits. It is calculated as low + range * random, which some
+    processors round once (Apple's) and others twice (x86-64 on GitHub). The last bit then differs
+    for some users, by 5.6e-17 at most, although the random numbers are the same."""
+    return checksum(profiles.assign(decay_floor=profiles["decay_floor"].round(12)).reset_index())
+
+
 # Day of March and status of a third monthly payment, as one letter.
 THIRD_CODES = {
     (day, status): chr(ord("a") + 3 * (day - 2) + i)
@@ -221,7 +228,7 @@ def is_third_of_leaving(payments: pd.DataFrame, users: pd.DataFrame) -> pd.Serie
 USERS_V2 = "a35c72e0718e4fe93c763f077a41e206093e3c7b8930cbd661747f7f61601773"
 CATALOG_V2 = "8d22f0d43f1006bd6c51c7c3ecdfc8dc2ea5e5c18bdc583246336aada4690a91"
 HOT_WEEKS_V2 = {8: 1.73, 9: 1.65}
-PROFILES_V2 = "2005b1bd1cfc69f522b342d9bdb7dcdbbc70383cd15fdf6dd81d30d28e123dfd"
+PROFILES_V2 = "613d44e617e6bb94a8eeb1df64f3d570c290803d5b6f9f9f223966cbae25092e"
 PAYMENTS_V2 = "5fd321aa751874611d896c2224f0003cdecfe361b48ca7df7c159b45318aba7d"
 # One letter of THIRD_CODES per paying about_to_churn user, in the order of user_id.
 THIRD_PAYMENTS_V2 = (
@@ -291,7 +298,7 @@ def test_hot_weeks_still_come_first_in_the_session_stream(ordered):
 
 
 def test_c9_decay_profiles_are_the_ones_of_v2(users_42):
-    assert checksum(draw_decay_profiles(users_42, seed=42).reset_index()) == PROFILES_V2
+    assert profiles_checksum(draw_decay_profiles(users_42, seed=42)) == PROFILES_V2
 
 
 def test_c9_other_payments_are_the_ones_of_v2(payments_42, users_42):
