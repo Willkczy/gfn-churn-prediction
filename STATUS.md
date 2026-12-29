@@ -8,7 +8,8 @@
 ## Now
 - **Milestone "next data version" (`v3`): scored once, R2 missed.** ROC-AUC of XGBoost 0.9311 and 0.9365 on the two new populations, band
   0.85–0.93. The two populations recommend different models (LSTM and XGBoost), so none is picked. LSTM and XGBoost on weekly
-  values are not separated. R1 is met. Another model recomputes the numbers now (step 8); after that the write-up (step 9).
+  values are not separated. R1 is met. Another model recomputed all numbers
+  with its own code: equal (step 8). The write-up (step 9) waits for the owner's decision below; no worker is running.
   Branch `feature/next-data-version`, not pushed. Dataset in `scratch/v3/`, populations in `scratch/v3_holdout/` (seeds 8773 and
   7778), models and results in `models/comparison_v3_*`, frozen choices in `docs/model_comparison_v3_frozen.json`. Criteria,
   decisions and results: `tasks/next-data-version/`.
