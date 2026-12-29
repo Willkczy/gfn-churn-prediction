@@ -134,7 +134,14 @@ says what became of a payment in the end, not what was known at the cutoff.
 - Events went on after a cancel: 236 downgrades, 62 upgrades and 267 renewals.
 - There was no `refund_date`, so a refund counted from the day of the payment.
 
-**Implication for modeling**: Payment failure rate and downgrade/cancel events are strong churn signals. Payment frequency decline over time is a key feature.
+**Implication for modeling**: These rates differ between the personas, but little of that can be seen at the default cutoff
+(2024-02-26):
+- A cancel is dated 2024-02-26 (day 56) at the earliest, so **no feature can see one**.
+- A downgrade is dated 2024-02-12 (day 42) at the earliest, so only those of weeks 7 and 8 are seen.
+- The third monthly payment is due 2024-03-02 to 03-06, so nobody has skipped it yet.
+- Failed payments are seen, and refunds paid back before the cutoff.
+
+On v2 the model hardly used `has_downgraded`, `tier_changes_count` and `failed_payment_count` ("What the v2 model uses" below).
 
 ## Noise & Non-Stationarity
 
