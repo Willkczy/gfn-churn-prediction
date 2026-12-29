@@ -296,7 +296,22 @@ def test_broken_data_is_reported(data, name):
     "event_id, column, value, reason",
     [
         ("SE000005", "from_tier", "free", "do not start from the tier before them"),
-        ("SE000005", "to_tier", "free", "renewals that change the tier"),
+        ("SE000002", "from_tier", "free", "do not start from the tier before them"),
+        ("SE000004", "from_tier", "ultimate", "do not start from the tier before them"),
+        ("SE000005", "user_id", "nobody", "do not start from the tier before them"),
+        ("SE000005", "to_tier", "free", "tiers that do not fit their kind"),
+        ("SE000002", "to_tier", "free", "tiers that do not fit their kind"),
+        ("SE000003", "to_tier", "ultimate", "tiers that do not fit their kind"),
+        ("SE000004", "to_tier", "free", "tiers that do not fit their kind"),
+        ("SE000005", "to_tier", None, "tiers that do not fit their kind"),
+        ("SE000005", "event_type", "pause", "tiers that do not fit their kind"),
+        ("SE000003", "event_date", "2024-02-11", "outside the days for their kind"),
+        ("SE000004", "event_date", "2024-02-25", "outside the days for their kind"),
+        ("SE000004", "event_date", "2024-03-25", "outside the days for their kind"),
+        ("SE000005", "event_date", "2023-12-31", "outside the days for their kind"),
+        ("SE000001", "event_date", None, "have no date"),
+        ("SE000004", "event_date", None, "have no date"),
+        ("SE000003", "event_type", "upgrade", "of a kind the user already had"),
         ("SE000004", "event_date", "2024-02-16", "on or after the day of a cancel"),
         ("SE000004", "event_date", "2024-02-01", "on or after the day of a cancel"),
         ("SE000003", "event_date", "2024-02-15", "not later than the upgrade"),
@@ -306,6 +321,55 @@ def test_broken_data_is_reported(data, name):
 def test_each_rule_for_subscription_events(data, event_id, column, value, reason):
     _set_event(event_id, column, value)(data)
     assert reason in run_checks(data)["raw_subscription_events_in_possible_order"]
+
+
+def _event_failure(data, *rows):
+    """What the check says about these events of the first user, who starts as `priority`."""
+    user = data.users["user_id"].iloc[0]
+    events = pd.DataFrame(
+        [(f"SE{i:06d}", user, *row) for i, row in enumerate(rows, start=1)],
+        columns=data.events.columns,
+    )
+    name = "raw_subscription_events_in_possible_order"
+    return run_checks(dataclasses.replace(data, events=events)).get(name, "")
+
+
+@pytest.mark.parametrize("second", ["2024-03-01", "2024-03-02"])
+def test_a_cancel_is_the_last_event_even_before_another_cancel(data, second):
+    reason = _event_failure(
+        data,
+        ("2024-03-01", "cancel", "priority", None), (second, "cancel", "priority", None),
+    )
+    assert "1 events are on or after the day of a cancel" in reason
+
+
+@pytest.mark.parametrize("day, possible", [("2024-01-01", False), ("2024-02-11", False), ("2024-02-12", True)])
+def test_a_downgrade_is_in_the_second_half(data, day, possible):
+    reason = _event_failure(
+        data, (day, "downgrade", "priority", "free"), ("2024-03-01", "cancel", "free", None)
+    )
+    assert reason == ("" if possible else "1 events are outside the days for their kind")
+
+
+def test_an_undated_cancel_is_reported(data):
+    """Every comparison with a missing date is False, so it needs a rule of its own."""
+    reason = _event_failure(
+        data, ("2024-03-01", "renew", "priority", "priority"), (None, "cancel", "priority", None)
+    )
+    assert reason == "1 events have no date"
+
+
+@pytest.mark.parametrize("column", ["start_time", "end_time"])
+def test_an_undated_session_is_reported(data, column):
+    data.sessions.loc[0, column] = pd.NaT
+    assert "1 sessions without" in run_checks(data)["raw_sessions_do_not_overlap"]
+
+
+def test_an_undated_payment_is_reported(data):
+    """Otherwise a success with a refund_date would pass: the days between the two are missing."""
+    _set_payment("success", "refund_date", pd.Timestamp("2024-02-22"))(data)
+    _set_payment("success", "payment_date", pd.NaT)(data)
+    assert "without payment_date" in run_checks(data)["raw_refund_dates_match_status"]
 
 
 @pytest.mark.parametrize(

@@ -130,8 +130,22 @@ def _predicted_users(d: Datasets) -> set[str]:
 # Raw events (configs/data_design.md, "v3")
 # ---------------------------------------------------------------------------
 
+TIERS = {"free": 0, "priority": 1, "ultimate": 2}
+# First day on which an event of that kind can happen. The raw data always covers the same 12 weeks.
+FIRST_EVENT_DAY = {
+    "renew": pd.Timestamp("2024-01-01"),
+    "upgrade": pd.Timestamp("2024-01-01"),
+    "downgrade": pd.Timestamp("2024-02-12"),  # second half
+    "cancel": pd.Timestamp("2024-02-26"),  # last third
+}
+LAST_EVENT_DAY = pd.Timestamp("2024-03-24")
+
+
 @check
 def raw_sessions_do_not_overlap(d: Datasets) -> str:
+    # Comparisons with a missing time are always False, so it would never count as an overlap.
+    n = int(d.sessions[["start_time", "end_time"]].isna().any(axis=1).sum())
+    _require(n == 0, f"{n:,} sessions without a start or end time")
     s = d.sessions.sort_values(["user_id", "start_time", "end_time"])
     n = int((s.groupby("user_id")["start_time"].shift(-1) < s["end_time"]).sum())
     _require(n == 0, f"{n:,} of {len(s):,} sessions still run when the user's next one starts")
@@ -140,7 +154,10 @@ def raw_sessions_do_not_overlap(d: Datasets) -> str:
 
 @check
 def raw_subscription_events_in_possible_order(d: Datasets) -> str:
-    """In the order (event_date, event_id), every event starts from the tier before it."""
+    """In the order (event_date, event_id), every event starts from the tier before it.
+
+    A row can break several rules; each one is counted on its own.
+    """
     e = d.events.assign(
         event_date=pd.to_datetime(d.events["event_date"]),
         number=d.events["event_id"].str.removeprefix("SE").astype(int),
@@ -153,19 +170,34 @@ def raw_subscription_events_in_possible_order(d: Datasets) -> str:
         """For every event: the day on which its user has that kind of event."""
         return day.where(kind == event_type).groupby(e["user_id"]).transform("min")
 
+    after_cancel = (kind == "cancel").groupby(e["user_id"]).cumsum() - (kind == "cancel") > 0
+    step = e["to_tier"].map(TIERS) - e["from_tier"].map(TIERS)
+    tiers_fit = (
+        ((kind == "renew") & (step == 0))
+        | ((kind == "upgrade") & (step > 0))
+        | ((kind == "downgrade") & (step < 0))
+        | ((kind == "cancel") & e["from_tier"].isin(TIERS) & e["to_tier"].isna())
+    )
     before = by_user["to_tier"].shift().where(
         ~first, e["user_id"].map(d.users.set_index("user_id")["subscription_tier"])
     )
     broken = {
+        # Comparisons with a missing date are always False, so no other rule would find these.
+        "have no date": day.isna(),
+        "are of a kind the user already had": e.duplicated(["user_id", "event_type"]),
+        "are outside the days for their kind": (day < kind.map(FIRST_EVENT_DAY))
+        | (day > LAST_EVENT_DAY),
         # After a cancel there is no tier. Whatever follows it is counted in the next line.
         "do not start from the tier before them": (e["from_tier"] != before)
         & (by_user["event_type"].shift() != "cancel"),
-        "are on or after the day of a cancel": (kind != "cancel") & (day >= date_of("cancel")),
+        # The cancel is the last event, so a second cancel is one too many as well.
+        "are on or after the day of a cancel": after_cancel
+        | ((kind != "cancel") & (day >= date_of("cancel"))),
         "are downgrades, but not later than the upgrade": (kind == "downgrade")
         & (day <= date_of("upgrade")),
         "are renewals after another event of the same day": (kind == "renew")
         & (day == by_user["event_date"].shift()),
-        "are renewals that change the tier": (kind == "renew") & (e["from_tier"] != e["to_tier"]),
+        "have tiers that do not fit their kind": ~tiers_fit,
     }
     counts = {rule: int(rows.sum()) for rule, rows in broken.items() if rows.any()}
     _require(not counts, "; ".join(f"{n:,} events {rule}" for rule, n in counts.items()))
@@ -175,11 +207,12 @@ def raw_subscription_events_in_possible_order(d: Datasets) -> str:
 @check
 def raw_refund_dates_match_status(d: Datasets) -> str:
     _require("refund_date" in d.payments, "payments has no column refund_date")
+    paid, refund = (pd.to_datetime(d.payments[c]) for c in ("payment_date", "refund_date"))
+    n = int(paid.isna().sum())
+    _require(n == 0, f"{n:,} payments without payment_date")
     refunded = d.payments["status"] == "refunded"
-    days = (
-        pd.to_datetime(d.payments["refund_date"]) - pd.to_datetime(d.payments["payment_date"])
-    ).dt.days
-    n = int((refunded != days.notna()).sum())
+    days = (refund - paid).dt.days
+    n = int((refunded != refund.notna()).sum())
     _require(n == 0, f"{n:,} payments where refund_date does not match the status")
     n = int((~days[refunded].between(1, 14)).sum())
     _require(n == 0, f"{n:,} refunds not 1 to 14 days after the payment")
