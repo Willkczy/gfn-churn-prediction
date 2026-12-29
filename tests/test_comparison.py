@@ -1,7 +1,9 @@
 """The comparison on a tiny artificial population, from the dataset files to the recommendation."""
 
+import dataclasses
 import functools
 import json
+import shutil
 
 import numpy as np
 import pandas as pd
@@ -20,6 +22,8 @@ from src.windows import DEFAULT_WINDOWS
 SEEDS = (42, 0)
 NEW = 1001
 HOLDOUTS = (501, 502)  # made-up generator seeds of the v3 populations in these tests
+# Smaller than the real ones, to train faster.
+SMALL_V2_1 = dataclasses.replace(V2_1, seeds=SEEDS, holdout_seeds=(NEW,))
 
 
 @pytest.fixture
@@ -91,8 +95,10 @@ def trained(tmp_path_factory):
     for name in ("xgboost_test.parquet", "lstm_test.npz"):
         (processed / name).unlink()
     _make_population(root / "new" / f"seed_{NEW}", seed=2)
-    paths = {"models_dir": root / "models", "frozen_path": root / "frozen.json"}
-    frozen = comparison.train(processed, seeds=SEEDS, **paths)
+    paths = {
+        "models_dir": root / "models", "frozen_path": root / "frozen.json", "setup": SMALL_V2_1
+    }
+    frozen = comparison.train(processed, **paths)
     comparison.score(root / "new", holdout_seeds=(NEW,), **paths)
     return root, raw, processed, paths, frozen
 
@@ -145,7 +151,7 @@ def test_training_and_scoring_run_only_once(trained):
     root, _, processed, paths, _ = trained
 
     with pytest.raises(FileExistsError, match="Already trained"):
-        comparison.train(processed, seeds=SEEDS, **paths)
+        comparison.train(processed, **paths)
     with pytest.raises(FileExistsError, match="Already scored"):
         comparison.score(root / "new", holdout_seeds=(NEW,), **paths)
 
@@ -181,7 +187,7 @@ def test_a_model_changed_after_freezing_is_refused(trained, tmp_path):
     (tmp_path / "frozen.json").write_text(json.dumps(changed))
 
     with pytest.raises(ValueError, match=name):
-        comparison.load_frozen(tmp_path / "frozen.json", paths["models_dir"])
+        comparison.load_frozen(tmp_path / "frozen.json", paths["models_dir"], SMALL_V2_1)
 
 
 def test_report_recommends_a_candidate_and_repeats_exactly(trained):
@@ -527,17 +533,153 @@ def test_a_broken_second_population_does_not_use_up_the_first(v3, tmp_path):
     assert not list(out.glob("*predictions_5*"))
 
 
-def test_v3_refuses_data_built_before_v3(v3):
-    """Such data also has the users without a session in weeks 7-8 in its splits."""
-    build = v3[0] / "build" / "processed"
-    labels = pd.read_parquet(build / "xgboost_train.parquet")["churn"]
-    comparison.require_only_players(build, labels, complete=False)
-    with pytest.raises(ValueError, match="not built as v3: 1 users"):
-        comparison.require_only_players(
-            build, pd.concat([labels, pd.Series({"U000000": 1})]), complete=False
-        )
-    with pytest.raises(ValueError, match="with one are missing"):
-        comparison.require_only_players(build, labels, complete=True)
+def _unscored_run(v3, folder, **changes):
+    """A run folder with the trained models of `v3`, and `changes` in its frozen file."""
+    _copy_of_trained(v3, folder / "out")
+    path = folder / "out" / V3.frozen_path.name
+    path.write_text(json.dumps(json.loads(path.read_text()) | changes))
+    return folder
+
+
+def _score(run, *populations):
+    """`score` on the command line, with these folders as populations 501 and 502."""
+    for seed, folder in zip(HOLDOUTS, populations):
+        (run / "new").mkdir(exist_ok=True)
+        (run / "new" / f"seed_{seed}").symlink_to(folder)
+    comparison.main(["score", *_v3_options(run, "holdout")])
+
+
+def _nothing_was_scored(run):
+    return not list((run / "out").glob("*predictions_5*"))
+
+
+@pytest.fixture(scope="module")
+def old_build(tmp_path_factory):
+    """Built like v2.1: users without a session in weeks 7-8 are in the splits too."""
+    folder = tmp_path_factory.mktemp("old") / "build"
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(dataset_pipeline, "predicted_users", lambda sessions, windows: sessions["user_id"])
+        _make_v3_build(folder, seed=9)
+    return folder
+
+
+@pytest.fixture
+def no_models_trained(monkeypatch):
+    def refuse(*args, **kwargs):
+        pytest.fail("models were trained on data that should be refused")
+    monkeypatch.setattr(comparison, "_train_models", refuse)
+
+
+def test_v3_is_not_trained_on_data_built_before_v3(old_build, tmp_path, no_models_trained):
+    with pytest.raises(ValueError, match=r"not built as v3: \d+ users"):
+        comparison.main(["train", "--comparison", "v3", "--data-dir", str(old_build),
+                         "--output-dir", str(tmp_path / "out")])
+
+
+def test_v3_does_not_score_a_population_built_before_v3(v3, old_build, tmp_path):
+    run = _unscored_run(v3, tmp_path)
+    with pytest.raises(ValueError, match="not built as v3: 60 users"):
+        _score(run, v3[0] / "new" / "seed_501", old_build)
+    assert _nothing_was_scored(run)
+
+
+def test_v3_does_not_score_a_population_with_missing_users(v3, tmp_path):
+    folder = tmp_path / "population"
+    shutil.copytree(v3[0] / "new" / "seed_502", folder)
+    processed = folder / "processed"
+    test = pd.read_parquet(processed / "xgboost_test.parquet")
+    test.iloc[1:].to_parquet(processed / "xgboost_test.parquet")
+    with np.load(processed / "lstm_test.npz", allow_pickle=True) as npz:
+        kept = npz["user_ids"] != test.index[0]
+        arrays = {k: v if k == "feature_names" else v[kept] for k, v in npz.items()}
+    np.savez(processed / "lstm_test.npz", **arrays)
+
+    run = _unscored_run(v3, tmp_path)
+    with pytest.raises(ValueError, match="1 users are missing"):
+        _score(run, v3[0] / "new" / "seed_501", folder)
+    assert _nothing_was_scored(run)
+
+
+def test_a_v3_build_is_not_trained_as_v2_1(v3, tmp_path, no_models_trained):
+    """Without `--comparison v3` it would get the label and the waiver of v2.1."""
+    with pytest.raises(ValueError, match="is not v2.1-feature-fix.*Use --comparison v3"):
+        comparison.main(["train", "--data-dir", str(v3[0] / "build"), "--output-dir", str(tmp_path)])
+    assert not list(tmp_path.iterdir())
+
+
+def test_a_v3_population_is_not_scored_as_v2_1(v3, trained, tmp_path):
+    paths = trained[3]
+    for path in paths["models_dir"].glob("*seed*"):
+        shutil.copy(path, tmp_path)
+    shutil.copy(comparison.scaler_path(paths["models_dir"]), tmp_path)
+    (tmp_path / "new").mkdir()
+    (tmp_path / "new" / f"seed_{NEW}").symlink_to(v3[0] / "new" / "seed_501")
+    with pytest.raises(ValueError, match="is not v2.1-feature-fix"):
+        comparison.score(tmp_path / "new", **paths | {"models_dir": tmp_path})
+    assert not list(tmp_path.glob("*predictions*"))
+
+
+def test_the_training_data_is_not_a_new_population(v3, tmp_path):
+    """The build under the name of a new generator seed, its test users included, in a copy."""
+    build = tmp_path / "copy"
+    _make_v3_build(build, seed=1)
+    run = _unscored_run(v3, tmp_path)
+    with pytest.raises(ValueError, match="same users and sessions as the training data"):
+        _score(run, v3[0] / "new" / "seed_501", build)
+    assert _nothing_was_scored(run)
+
+
+def test_one_population_is_not_scored_twice_under_two_names(v3, tmp_path):
+    run = _unscored_run(v3, tmp_path)
+    same = v3[0] / "new" / "seed_501"
+    with pytest.raises(ValueError, match="same users and sessions as population 501"):
+        _score(run, same, same)
+    assert _nothing_was_scored(run)
+
+
+@pytest.mark.parametrize(
+    "changes, reason",
+    [
+        ({"seeds": [42]}, "has the seeds"),
+        ({"seeds": list(V3.seeds)[::-1]}, "has the seeds"),
+        ({"sha256": {}}, "does not list exactly the model files"),
+        ({"sha256": {"comparison_v3_xgb_seed42.json": ""}}, "does not list exactly the model files"),
+    ],
+)
+def test_an_incomplete_frozen_file_is_refused(v3, tmp_path, changes, reason):
+    run = _unscored_run(v3, tmp_path, **changes)
+    with pytest.raises(ValueError, match=reason):
+        _score(run, *(v3[0] / "new" / f"seed_{s}" for s in HOLDOUTS))
+    assert _nothing_was_scored(run)
+
+    for seed in HOLDOUTS:
+        shutil.copy(v3[0] / "out" / f"comparison_v3_predictions_{seed}.parquet", run / "out")
+    (run / "build").symlink_to(v3[0] / "build")
+    with pytest.raises(ValueError, match=reason):
+        comparison_report.main(_v3_options(run, "data", "holdout"))
+    assert not (run / "out" / "comparison_v3_results.json").exists()
+
+
+def test_the_report_needs_the_data_of_the_training(v3, tmp_path):
+    """Another build, and one that only differs in users outside the train split."""
+    out = tmp_path / "out"
+    shutil.copytree(v3[0] / "out", out)
+    (tmp_path / "new").symlink_to(v3[0] / "new")
+    before = (out / "comparison_v3_results.json").read_bytes()
+
+    (tmp_path / "build").symlink_to(v3[0] / "new" / "seed_501")
+    with pytest.raises(ValueError, match="not the data that the frozen models were trained on"):
+        comparison_report.main(_v3_options(tmp_path, "data", "holdout"))
+
+    (tmp_path / "build").unlink()
+    shutil.copytree(v3[0] / "build", tmp_path / "build")
+    path = tmp_path / "build" / "processed" / "weekly_features.parquet"
+    weekly = pd.read_parquet(path)
+    weekly.loc[0, "weekly_session_count"] += 1
+    weekly.to_parquet(path)
+    with pytest.raises(ValueError, match="not the data that the frozen models were trained on"):
+        comparison_report.main(_v3_options(tmp_path, "data", "holdout"))
+    assert (out / "comparison_v3_results.json").read_bytes() == before
 
 
 def test_the_two_comparisons_do_not_mix(v3, trained):

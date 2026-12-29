@@ -207,23 +207,56 @@ def scaler_path(models_dir: Path, setup: Comparison = V2_1) -> Path:
     return models_dir / f"{setup.prefix}_lstm_scaler.joblib"
 
 
-def require_only_players(processed_dir: Path, labels: pd.Series, complete: bool) -> None:
-    """Since v3 the splits hold only users who played in weeks 7-8. With `complete`, all of them.
-
-    So a dataset or population built before v3 is refused.
-    """
-    weekly = pd.read_parquet(
+def weekly_counts(processed_dir: Path) -> pd.DataFrame:
+    """The number of sessions of every user in each of weeks 5-8, users outside the splits included."""
+    return pd.read_parquet(
         processed_dir / "weekly_features.parquet",
         columns=["user_id", "week_num", "weekly_session_count"],
     )
-    played = weekly[(weekly["week_num"] >= 3) & (weekly["weekly_session_count"] > 0)]
-    others = set(labels.index) - set(played["user_id"])
-    missing = set(played["user_id"]) - set(labels.index) if complete else ()
-    if others or missing:
+
+
+def fingerprint(counts: pd.DataFrame) -> str:
+    """Tells one generated population from another, wherever it is stored and whatever it is called."""
+    rows = counts.sort_values(["user_id", "week_num"]).to_csv(index=False)
+    return hashlib.sha256(rows.encode()).hexdigest()
+
+
+def require_data_version(
+    folder: Path, counts: pd.DataFrame, labels: pd.Series, setup: Comparison, complete: bool
+) -> None:
+    """`labels` are the users of the splits; `complete` if these are all splits.
+
+    Since v3 the splits hold only the users who played in weeks 7-8. Before, they held everybody.
+    """
+    played = counts[(counts["week_num"] >= 3) & (counts["weekly_session_count"] > 0)]["user_id"]
+    inactive = set(labels.index) - set(played)
+    if setup.is_v3 and inactive:
         raise ValueError(
-            f"{processed_dir} was not built as v3: {len(others):,} users without a session in "
-            f"weeks 7-8 are in the splits, {len(missing):,} with one are missing"
+            f"{folder} was not built as v3: {len(inactive):,} users without a session in weeks 7-8 "
+            "are in the splits"
         )
+    if not setup.is_v3 and not inactive:
+        raise ValueError(
+            f"{folder} is not {setup.data_version}: no user without a session in weeks 7-8 is in the "
+            "splits, as in a v3 build. Use --comparison v3"
+        )
+    missing = set(played if setup.is_v3 else counts["user_id"]) - set(labels.index)
+    if complete and missing:
+        raise ValueError(
+            f"{folder} was not built as {setup.data_version}: {len(missing):,} users are missing in "
+            "the splits"
+        )
+
+
+def require_training_data(processed_dir: Path, labels: pd.Series, frozen: dict) -> None:
+    """The report must use the data that the frozen models were trained on. `labels`: its train split."""
+    # The frozen file of v2.1 is older than the fingerprint.
+    recorded = frozen.get("train_data_fingerprint")
+    same = len(labels) == frozen["train_users"] and np.isclose(
+        labels.mean(), frozen["train_churn_rate"], rtol=1e-12
+    )
+    if not same or (recorded and recorded != fingerprint(weekly_counts(processed_dir))):
+        raise ValueError(f"{processed_dir} is not the data that the frozen models were trained on")
 
 
 def _sha256(path: Path) -> str:
@@ -306,10 +339,9 @@ def train(
 
     train_set, scaler = load_inputs(processed_dir, ("train",))
     val_set, _ = load_inputs(processed_dir, ("val",), scaler)
-    if setup.is_v3:
-        require_only_players(
-            processed_dir, pd.concat([train_set.labels, val_set.labels]), complete=False
-        )
+    counts = weekly_counts(processed_dir)
+    trained_on = pd.concat([train_set.labels, val_set.labels])
+    require_data_version(processed_dir, counts, trained_on, setup, complete=False)
     models, fit_info = _train_models(train_set, val_set, seeds)
 
     y_val = val_set.labels.to_numpy()
@@ -336,6 +368,7 @@ def train(
         "seeds": list(seeds),
         "train_users": len(train_set.labels),
         "train_churn_rate": float(train_set.labels.mean()),
+        "train_data_fingerprint": fingerprint(counts),
         "models": {
             name: {
                 str(seed): {
@@ -384,12 +417,19 @@ def _save_scores(path: Path, labels: pd.Series, scores: Scores) -> None:
 
 
 def read_frozen(frozen_path: Path, setup: Comparison = V2_1) -> dict:
-    """Read the frozen choices and check that they belong to `setup`."""
+    """Read the frozen choices and check that they belong to `setup` and are complete."""
     frozen = json.loads(frozen_path.read_text())
     if frozen["data_version"] != setup.data_version:
         raise ValueError(
             f"{frozen_path} is for {frozen['data_version']}, not for {setup.data_version}"
         )
+    if tuple(frozen["seeds"]) != setup.seeds:
+        raise ValueError(f"{frozen_path} has the seeds {frozen['seeds']}, not {list(setup.seeds)}")
+    files = {model_path(Path(), name, s, setup).name for name in MODEL_SUFFIX for s in setup.seeds}
+    files.add(scaler_path(Path(), setup).name)
+    if set(frozen["sha256"]) != files:
+        wrong = sorted(files ^ set(frozen["sha256"]))
+        raise ValueError(f"{frozen_path} does not list exactly the model files, see {wrong[:3]}")
     return frozen
 
 
@@ -434,12 +474,18 @@ def score(
     weights = {seed: frozen["models"]["ensemble"][str(seed)]["w"] for seed in frozen["seeds"]}
     # Read every population before the first one is scored: a broken file must not use up the other.
     populations = {}
+    # v2.1 was frozen without a fingerprint, and its populations are fixed.
+    known = {frozen["train_data_fingerprint"]: "the training data"} if setup.is_v3 else {}
     for holdout_seed in holdout_seeds:
         # The three split files of a new population are one test set here.
         folder = holdout_dir / f"seed_{holdout_seed}" / "processed"
-        populations[holdout_seed], _ = load_inputs(folder, ("train", "val", "test"), scaler)
-        if setup.is_v3:
-            require_only_players(folder, populations[holdout_seed].labels, complete=True)
+        counts = weekly_counts(folder)
+        same_as = known.setdefault(fingerprint(counts), f"population {holdout_seed}")
+        if same_as != f"population {holdout_seed}":
+            raise ValueError(f"{folder} holds the same users and sessions as {same_as}")
+        inputs, _ = load_inputs(folder, ("train", "val", "test"), scaler)
+        require_data_version(folder, counts, inputs.labels, setup, complete=True)
+        populations[holdout_seed] = inputs
     for holdout_seed, inputs in populations.items():
         scores = predict_all(models, weights, inputs)
         path = predictions_path(models_dir, holdout_seed, setup)

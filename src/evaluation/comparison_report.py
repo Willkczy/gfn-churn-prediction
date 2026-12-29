@@ -36,6 +36,7 @@ from src.models.comparison import (
     predictions_path,
     read_frozen,
     require_arguments,
+    require_training_data,
     scaler_path,
 )
 from src.models.comparison_config import (
@@ -295,6 +296,7 @@ def report(
     holdout_seeds = check_holdout_seeds(holdout_seeds, setup)
     frozen = read_frozen(frozen_path or setup.frozen_path, setup)
     _, train_labels = load_xgb_split("train", processed_dir)
+    require_training_data(processed_dir, train_labels, frozen)
     train_rates = persona_churn_rates(train_labels, _persona(train_raw_dir))
 
     results = {
