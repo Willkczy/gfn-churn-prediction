@@ -1,21 +1,35 @@
 """The comparison on a tiny artificial population, from the dataset files to the recommendation."""
 
+import functools
 import json
 
 import numpy as np
 import pandas as pd
 import pytest
+from sklearn.metrics import average_precision_score, roc_auc_score
 
 from src.dataset import pipeline as dataset_pipeline
 from src.dataset.aggregation import STATIC_COLS
 from src.evaluation import comparison_report
 from src.models import comparison
 from src.models.comparison import WEEKLY_COLS, calibrate, fit_calibration, weekly_table
-from src.models.comparison_config import CANDIDATES, MODELS
+from src.models.comparison_config import CANDIDATES, MODELS, V2_1, V3
+from src.paths import REPO_ROOT
 from src.windows import DEFAULT_WINDOWS
 
 SEEDS = (42, 0)
 NEW = 1001
+HOLDOUTS = (501, 502)  # made-up generator seeds of the v3 populations in these tests
+
+
+@pytest.fixture
+def no_training(monkeypatch):
+    """For tests that call `train` with the real folders: if nothing refuses, they fail here and
+    neither read the real data nor train."""
+    def refuse(*args, **kwargs):
+        pytest.fail("a test started a real training run")
+    for name in ("load_inputs", "_train_models"):
+        monkeypatch.setattr(comparison, name, refuse)
 
 
 def _weekly_features(user_ids, risk, rng):
@@ -84,7 +98,7 @@ def trained(tmp_path_factory):
 
 
 def _read(paths, which):
-    path = paths["models_dir"] / f"{comparison.PREFIX}_predictions_{which}.parquet"
+    path = comparison.predictions_path(paths["models_dir"], which)
     return pd.read_parquet(path).set_index("user_id")
 
 
@@ -136,11 +150,13 @@ def test_training_and_scoring_run_only_once(trained):
         comparison.score(root / "new", holdout_seeds=(NEW,), **paths)
 
 
-def test_a_repeated_run_writes_only_to_its_own_folder(monkeypatch, tmp_path, capsys):
-    """The frozen choices of the saved comparison are in git, so without the option it stops."""
+def test_the_saved_comparison_is_not_trained_again(no_training):
+    """Its frozen choices are in git, so without options `train` stops in every clone."""
     with pytest.raises(FileExistsError, match="Already trained"):
         comparison.main(["train"])
 
+
+def test_a_repeated_run_writes_only_to_its_own_folder(monkeypatch, tmp_path):
     calls = {}
     monkeypatch.setattr(comparison, "train", lambda **kw: calls.update(train=kw) or {"models": {}})
     monkeypatch.setattr(comparison, "score", lambda **kw: calls.update(score=kw))
@@ -150,10 +166,11 @@ def test_a_repeated_run_writes_only_to_its_own_folder(monkeypatch, tmp_path, cap
                        (comparison_report.main, [])):
         main([*step, "--output-dir", str(tmp_path)])
 
-    assert calls["train"] == calls["score"]
-    assert calls["train"].items() <= calls["report"].items()
-    assert calls["report"]["models_dir"] == tmp_path
-    assert {p.parent for k, p in calls["report"].items() if k != "models_dir"} == {tmp_path}
+    for call in calls.values():
+        assert call["setup"] == V2_1
+        assert call["models_dir"] == tmp_path
+        assert call["frozen_path"] == tmp_path / "model_comparison_frozen.json"
+    assert calls["report"]["results_path"] == tmp_path / "comparison_v2_1_results.json"
 
 
 def test_a_model_changed_after_freezing_is_refused(trained, tmp_path):
@@ -251,3 +268,400 @@ def test_calibration_recovers_probabilities_and_keeps_the_ranking():
 )
 def test_only_the_ensemble_and_its_parts_share_seeds(a, b, linked):
     assert comparison_report.share_seeds(a, b) is linked
+
+
+# ---------------------------------------------------------------------------
+# v2.1 keeps its own settings
+# ---------------------------------------------------------------------------
+
+def test_v2_1_settings_are_the_ones_of_the_saved_comparison():
+    saved = json.loads(V2_1.frozen_path.read_text())
+    assert V2_1.frozen_path == REPO_ROOT / "docs" / "model_comparison_frozen.json"
+    assert (V2_1.data_version, V2_1.data_acceptance) == (
+        saved["data_version"], saved["data_acceptance"]
+    )
+    assert list(V2_1.seeds) == saved["seeds"] == [42, 0, 1, 2, 3]
+    assert {name.startswith(f"{V2_1.prefix}_") for name in saved["sha256"]} == {True}
+    assert V2_1.holdout_seeds == (1001, 1002)
+
+
+def test_v3_settings():
+    assert V3.seeds == (42, *range(19))
+    assert len(set(V3.seeds)) == 20
+    assert V3.prefix == "comparison_v3"
+    assert V3.frozen_path == REPO_ROOT / "docs" / "model_comparison_v3_frozen.json"
+    assert V3.data_version == "v3"
+    assert "waived" not in V3.data_acceptance
+    assert V3.holdout_seeds is None
+
+
+def test_v2_1_carries_its_own_labels(trained, monkeypatch):
+    """`DATA_VERSION` in src/models/config.py is v3 now."""
+    root, raw, processed, paths, frozen = trained
+    labels = {"data_version": V2_1.data_version, "data_acceptance": V2_1.data_acceptance}
+    assert labels.items() <= frozen.items()
+
+    results_path = root / "labels.json"
+    results = comparison_report.report(
+        root / "new", **paths, results_path=results_path, train_raw_dir=raw,
+        processed_dir=processed, holdout_seeds=(NEW,), n_resamples=5,
+    )
+    assert labels.items() <= results.items()
+    assert not {"auc_band", "separation"} & set(results)
+    assert "reference_fewest_sessions" not in results["populations"][str(NEW)]
+
+    logged = []
+    monkeypatch.setattr(comparison_report, "log_run", lambda **run: logged.append(run))
+    comparison_report.log(**paths, results_path=results_path)
+    assert len(logged) == len(MODELS) * len(SEEDS) + 1
+    assert all(labels.items() <= run["tags"].items() for run in logged)
+
+
+# ---------------------------------------------------------------------------
+# v3, from the command line
+# ---------------------------------------------------------------------------
+
+def _make_v3_build(folder, seed, n=400, n_inactive=60, delete_test=False):
+    """Like a v3 build: the raw sessions are the ones the weekly features count, and `n_inactive`
+    users have none in weeks 7-8, so they are in no split."""
+    rng = np.random.default_rng(seed)
+    user_ids = np.array([f"U{i:06d}" for i in range(n)])
+    churns = rng.random(n) < 0.3
+    raw, processed = folder / "raw", folder / "processed"
+    raw.mkdir(parents=True)
+    processed.mkdir()
+    persona = np.where(churns | (rng.random(n) < 0.1), "about_to_churn", "regular")
+    pd.DataFrame({"user_id": user_ids, "persona": persona}).to_parquet(raw / "users.parquet")
+
+    weekly = _weekly_features(user_ids, churns.astype(float), rng)
+    fading = np.repeat(churns, 4) & (weekly["week_num"] > 2)
+    counts = 1 + rng.poisson(np.where(fading, 1, 4))
+    inactive = weekly["user_id"].isin(user_ids[:n_inactive]) & (weekly["week_num"] > 2)
+    weekly["weekly_session_count"] = np.where(inactive, 0, counts)
+    weekly.to_parquet(processed / "weekly_features.parquet")
+
+    week = weekly.loc[weekly.index.repeat(weekly["weekly_session_count"])]
+    observed = pd.DataFrame({
+        "user_id": week["user_id"],
+        "start_time": pd.Timestamp("2024-01-29") + pd.to_timedelta(
+            7 * (week["week_num"] - 1) + rng.uniform(0, 7, len(week)), "D"),
+    })
+    early = pd.DataFrame({"user_id": user_ids, "start_time": pd.Timestamp("2024-01-10")})
+    stay = user_ids[~churns]
+    days = pd.date_range("2024-02-26", "2024-03-11", inclusive="left")
+    late = pd.DataFrame({"user_id": stay, "start_time": np.resize(days, len(stay))})
+    pd.concat([early, observed, late]).to_parquet(raw / "session_logs.parquet")
+    dataset_pipeline.run(raw, processed)
+    if delete_test:
+        for name in ("xgboost_test.parquet", "lstm_test.npz"):
+            (processed / name).unlink()
+
+
+@pytest.fixture(scope="module")
+def v3(tmp_path_factory):
+    """Trained, scored and reported with the three commands and all 20 seeds.
+
+    The test files of the build do not exist. Only the number of resamples is smaller than in a real run.
+    """
+    root = tmp_path_factory.mktemp("v3")
+    _make_v3_build(root / "build", seed=1, delete_test=True)
+    for i, seed in enumerate(HOLDOUTS):
+        _make_v3_build(root / "new" / f"seed_{seed}", seed=2 + i, n_inactive=50 + i)
+    out = root / "out"
+    comparison.main(["train", *_v3_options(root, "data")])
+    comparison.main(["score", *_v3_options(root, "holdout")])
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(comparison_report, "report",
+                      functools.partial(comparison_report.report, n_resamples=60))
+        comparison_report.main(_v3_options(root, "data", "holdout"))
+    frozen = json.loads((out / "model_comparison_v3_frozen.json").read_text())
+    results = json.loads((out / "comparison_v3_results.json").read_text())
+    return root, frozen, results
+
+
+def _v3_options(root, *data, holdouts=HOLDOUTS):
+    options = ["--comparison", "v3", "--output-dir", str(root / "out")]
+    if "data" in data:
+        options += ["--data-dir", str(root / "build")]
+    if "holdout" in data:
+        options += ["--holdout-dir", str(root / "new"), "--holdout-seeds", *map(str, holdouts)]
+    return options
+
+
+def test_v3_trains_20_seeds_without_the_test_files(v3):
+    root, frozen, _ = v3
+    assert not list((root / "build" / "processed").glob("*test*"))
+    assert frozen["seeds"] == list(V3.seeds)
+    assert (frozen["data_version"], frozen["data_acceptance"]) == ("v3", V3.data_acceptance)
+    assert "measured at scoring" in frozen["data_acceptance"]
+    train = pd.read_parquet(root / "build" / "processed" / "xgboost_train.parquet")
+    assert frozen["train_users"] == len(train) < 0.7 * 400
+    assert frozen["train_churn_rate"] == train["churn"].mean()
+    # Four trained models per seed and one scaler, all under the prefix of v3.
+    assert len(frozen["sha256"]) == 4 * 20 + 1
+    assert {name.startswith("comparison_v3_") for name in frozen["sha256"]} == {True}
+
+
+def test_v3_scores_the_predicted_users_of_each_population(v3):
+    root, _, results = v3
+    for i, seed in enumerate(HOLDOUTS):
+        saved = pd.read_parquet(root / "out" / f"comparison_v3_predictions_{seed}.parquet")
+        assert len(saved) == results["populations"][str(seed)]["n_users"] == 400 - (50 + i)
+        assert set(saved) == {"user_id", "y_true"} | {f"{m}_seed{s}" for m in MODELS for s in V3.seeds}
+
+
+def test_v3_results_hold_the_verdicts(v3):
+    _, _, results = v3
+    populations = results["populations"]
+    assert list(populations) == [str(s) for s in HOLDOUTS]
+    assert (results["margin"], results["data_version"]) == (0.01, "v3")
+
+    band = results["auc_band"]
+    for p, r in populations.items():
+        per_seed = r["scores"]["xgb"]["roc_auc"]["per_seed"]
+        assert len(per_seed) == 20
+        assert band["roc_auc"][p] == pytest.approx(np.mean(per_seed))
+        assert r["recommended"] in CANDIDATES
+        saved = results["separation"]["populations"][p]
+        assert saved["range"] == r["differences"]["lstm - xgb_weekly"]["pr_auc"]["range"]
+    assert band == comparison_report.auc_band_verdict(band["roc_auc"])
+    word = "met" if band["met"] else "missed"
+    assert results["data_acceptance"].startswith(f"AUC band 0.85-0.93 {word} ")
+    assert "waived" not in json.dumps(results)
+
+
+def test_v3_reference_without_a_model(v3):
+    """Counted here from the weekly features, in the report from the raw sessions."""
+    root, _, results = v3
+    for seed in HOLDOUTS:
+        r = results["populations"][str(seed)]
+        reference = r["reference_fewest_sessions"]
+        weekly = pd.read_parquet(root / "new" / f"seed_{seed}" / "processed/weekly_features.parquet")
+        recent = weekly[weekly["week_num"] >= 3].groupby("user_id")["weekly_session_count"].sum()
+        saved = pd.read_parquet(root / "out" / f"comparison_v3_predictions_{seed}.parquet")
+        y, score = saved["y_true"], -recent.loc[saved["user_id"]].to_numpy()
+        assert reference["roc_auc"]["value"] == pytest.approx(roc_auc_score(y, score))
+        assert reference["pr_auc"]["value"] == pytest.approx(average_precision_score(y, score))
+        low, high = reference["roc_auc"]["range_users_only"]
+        assert low < reference["roc_auc"]["value"] < high
+        assert set(reference) == {"pr_auc", "roc_auc", "recall_at_share", "group_roc_auc"}
+        assert set(r["scores"]) == set(MODELS)  # so the rule never sees the reference
+
+
+def test_a_perfect_reference_without_a_model_is_not_recommended():
+    """It ranks everybody correctly and the models only guess, and still a model is recommended."""
+    rng = np.random.default_rng(0)
+    y = pd.Series(np.arange(300) % 4 == 0, index=[f"U{i}" for i in range(300)], dtype=int)
+    in_group = np.arange(300) < 100
+    calibration = {"slope": 1.0, "intercept": 0.0}
+    frozen = {"seeds": [0, 1], "train_churn_rate": 0.25,
+              "models": {m: dict.fromkeys("01", {"calibration": calibration}) for m in MODELS}}
+    guesses = {f"{m}_seed{s}": rng.random(300) for m in MODELS for s in (0, 1)}
+    predictions = pd.DataFrame({"y_true": y, **guesses}, index=y.index)
+
+    compared = comparison_report.compare_models(predictions, in_group, frozen, 20, n_jobs=1)
+    reference = comparison_report.score_fewest_sessions(y, 5 - 4 * y, in_group, 0.25, 20)
+
+    assert reference["pr_auc"]["value"] == reference["recall_at_share"]["value"] == 1
+    assert compared["scores"][compared["best"]]["pr_auc"]["mean"] < 0.5
+    assert compared["recommended"] in CANDIDATES
+
+
+def test_v3_is_trained_and_scored_only_once(v3):
+    root = v3[0]
+    def files():
+        return {p.name: p.stat().st_mtime_ns for p in (root / "out").iterdir()}
+    before = files()
+
+    with pytest.raises(FileExistsError, match="Already trained"):
+        comparison.main(["train", *_v3_options(root, "data")])
+    # Neither the same populations again nor others.
+    for holdouts in (HOLDOUTS, HOLDOUTS[::-1], (501, 503), (503, 504)):
+        with pytest.raises(FileExistsError, match="Already scored"):
+            comparison.main(["score", *_v3_options(root, "holdout", holdouts=holdouts)])
+    assert files() == before
+
+
+@pytest.mark.parametrize("left", ["comparison_v3_xgb_seed18.json", "model_comparison_v3_frozen.json"])
+def test_v3_is_not_trained_again_if_only_one_part_is_left(v3, tmp_path, no_training, left):
+    """A clone has the frozen file but no models; the frozen file alone can be lost too."""
+    (tmp_path / left).write_bytes((v3[0] / "out" / left).read_bytes())
+    with pytest.raises(FileExistsError, match="Already trained"):
+        comparison.main(["train", "--comparison", "v3", "--data-dir", str(v3[0] / "build"),
+                         "--output-dir", str(tmp_path)])
+    assert [p.name for p in tmp_path.iterdir()] == [left]
+
+
+@pytest.mark.parametrize("holdouts", [(7, 501), (501, 42), (1001, 501), (501, 1002), (1001, 1002)])
+def test_v3_refuses_used_generator_seeds(v3, holdouts):
+    root = v3[0]
+    with pytest.raises(ValueError, match="already used"):
+        comparison.main(["score", *_v3_options(root, "holdout", holdouts=holdouts)])
+    with pytest.raises(ValueError, match="already used"):
+        comparison_report.main(_v3_options(root, "data", "holdout", holdouts=holdouts))
+
+
+@pytest.mark.parametrize("holdouts", [(501,), (501, 501), (501, 502, 503)])
+def test_v3_needs_two_different_populations(v3, holdouts):
+    with pytest.raises(ValueError, match="2 different populations"):
+        comparison.main(["score", *_v3_options(v3[0], "holdout", holdouts=holdouts)])
+
+
+def _copy_of_trained(v3, folder):
+    """The models of `v3`, not scored yet."""
+    folder.mkdir()
+    for path in (v3[0] / "out").iterdir():
+        if "predictions_5" not in path.name and "results" not in path.name:
+            (folder / path.name).write_bytes(path.read_bytes())
+    return folder
+
+
+def test_a_broken_second_population_does_not_use_up_the_first(v3, tmp_path):
+    out = _copy_of_trained(v3, tmp_path / "out")
+    new = tmp_path / "new"
+    new.mkdir()
+    (new / "seed_501").symlink_to(v3[0] / "new" / "seed_501")
+    with pytest.raises(FileNotFoundError):
+        comparison.main(["score", "--comparison", "v3", "--output-dir", str(out),
+                         "--holdout-dir", str(new), "--holdout-seeds", "501", "502"])
+    assert not list(out.glob("*predictions_5*"))
+
+
+def test_v3_refuses_data_built_before_v3(v3):
+    """Such data also has the users without a session in weeks 7-8 in its splits."""
+    build = v3[0] / "build" / "processed"
+    labels = pd.read_parquet(build / "xgboost_train.parquet")["churn"]
+    comparison.require_only_players(build, labels, complete=False)
+    with pytest.raises(ValueError, match="not built as v3: 1 users"):
+        comparison.require_only_players(
+            build, pd.concat([labels, pd.Series({"U000000": 1})]), complete=False
+        )
+    with pytest.raises(ValueError, match="with one are missing"):
+        comparison.require_only_players(build, labels, complete=True)
+
+
+def test_the_two_comparisons_do_not_mix(v3, trained):
+    """The models of one with the settings of the other."""
+    v3_frozen = v3[0] / "out" / "model_comparison_v3_frozen.json"
+    with pytest.raises(ValueError, match="is for v3, not for v2.1"):
+        comparison.read_frozen(v3_frozen)
+    with pytest.raises(ValueError, match="is for v2.1-feature-fix, not for v3"):
+        comparison.read_frozen(trained[3]["frozen_path"], V3)
+
+
+@pytest.mark.parametrize(
+    "main, options, missing",
+    [
+        (comparison.main, ["train"], "--data-dir"),
+        (comparison.main, ["score"], "--holdout-dir, --holdout-seeds"),
+        (comparison.main, ["score", "--holdout-dir", "x"], "--holdout-seeds"),
+        (comparison_report.main, [], "--data-dir, --holdout-dir, --holdout-seeds"),
+    ],
+)
+def test_v3_has_no_default_data(no_training, capsys, main, options, missing):
+    """Nobody trains or scores by accident on what happens to be in data/ or scratch/."""
+    with pytest.raises(SystemExit):
+        main([*options, "--comparison", "v3"])
+    assert f"needs {missing}\n" in capsys.readouterr().err
+
+
+def test_v3_without_an_output_folder_uses_models_and_docs(monkeypatch, tmp_path):
+    calls = {}
+    monkeypatch.setattr(comparison, "train", lambda **kw: calls.update(train=kw) or {"models": {}})
+    monkeypatch.setattr(comparison, "score", lambda **kw: calls.update(score=kw))
+    monkeypatch.setattr(comparison_report, "report", lambda **kw: calls.update(report=kw))
+    monkeypatch.setattr(comparison_report, "print_report", lambda results: None)
+    options = [o for o in _v3_options(tmp_path, "data", "holdout")
+               if o not in ("--output-dir", str(tmp_path / "out"))]
+    comparison.main(["train", *options])
+    comparison.main(["score", *options])
+    comparison_report.main(options)
+
+    for call in calls.values():
+        assert (call["setup"], call["models_dir"], call["frozen_path"]) == (
+            V3, REPO_ROOT / "models", REPO_ROOT / "docs" / "model_comparison_v3_frozen.json"
+        )
+    assert calls["report"]["results_path"] == REPO_ROOT / "models" / "comparison_v3_results.json"
+    assert calls["train"]["processed_dir"] == calls["report"]["processed_dir"]
+    assert calls["report"]["processed_dir"] == tmp_path / "build" / "processed"
+    assert calls["report"]["train_raw_dir"] == tmp_path / "build" / "raw"
+    for step in ("score", "report"):
+        assert calls[step]["holdout_dir"] == tmp_path / "new"
+        assert tuple(calls[step]["holdout_seeds"]) == HOLDOUTS
+
+
+def test_v3_results_are_logged_with_their_own_labels(v3, monkeypatch):
+    logged = []
+    monkeypatch.setattr(comparison_report, "log_run", lambda **run: logged.append(run))
+    comparison_report.main(["--log", *_v3_options(v3[0])])
+    assert len(logged) == len(MODELS) * 20 + 1
+    results = v3[2]
+    for run in logged:
+        assert run["tags"]["data_version"] == "v3"
+        assert run["tags"]["data_acceptance"] == results["data_acceptance"]
+        assert all(path.is_file() for path in run["artifacts"])
+    assert logged[-1]["model_name"] == "comparison_v3"
+    assert logged[-1]["tags"]["auc_band_met"] == str(results["auc_band"]["met"])
+    assert logged[-1]["tags"]["lstm_vs_xgb_weekly"] == results["separation"]["verdict"]
+
+
+# ---------------------------------------------------------------------------
+# The verdicts R2 and R4
+# ---------------------------------------------------------------------------
+
+@pytest.mark.parametrize(
+    "first, second, inside",
+    [
+        (0.90, 0.91, (True, True)),
+        (0.85, 0.93, (True, True)),  # the ends belong to the band
+        (0.90, 0.9301, (True, False)),
+        (0.8499, 0.90, (False, True)),
+        (0.80, 0.95, (False, False)),  # the mean of the two does not count
+    ],
+)
+def test_auc_band_is_met_only_in_both_populations(first, second, inside):
+    verdict = comparison_report.auc_band_verdict({"501": first, "502": second})
+    assert tuple(verdict["inside"].values()) == inside
+    assert verdict["met"] is (inside == (True, True))
+
+
+@pytest.mark.parametrize(
+    "first, second, verdict, higher",
+    [
+        ((0.001, 0.02), (0.002, 0.03), "separated", "lstm"),
+        ((-0.02, -0.001), (-0.03, -0.002), "separated", "xgb_weekly"),
+        ((0.001, 0.02), (-0.001, 0.03), "not separated", None),
+        ((-0.01, 0.02), (-0.02, 0.01), "not separated", None),
+        ((0.001, 0.02), (-0.03, -0.002), "not separated", None),  # opposite sides
+        ((0.0, 0.02), (0.002, 0.03), "not separated", None),  # 0 is in the range
+    ],
+)
+def test_separated_only_on_the_same_side_in_both_populations(first, second, verdict, higher):
+    differences = {p: {"mean": sum(r) / 2, "range": r} for p, r in (("501", first), ("502", second))}
+    result = comparison_report.separation_verdict(differences)
+    assert (result["verdict"], result["higher"]) == (verdict, higher)
+    assert result["difference"] == "lstm - xgb_weekly"
+
+
+@pytest.mark.parametrize("auc, met", [(0.90, True), (0.95, False)])
+def test_results_say_whether_the_band_was_met(capsys, auc, met):
+    """From the scores to the text, in both directions."""
+    def population(recommended):
+        score = {m: {"roc_auc": {"mean": auc if m == "xgb" else 0.5}} for m in MODELS}
+        return {
+            "n_users": 10, "churn_rate": 0.1, "scores": score, "best": "lstm", "best_minus": {},
+            "recommended": recommended, "group": {},
+            "differences": {"lstm - xgb_weekly": {"pr_auc": {"mean": 0.02, "range": (0.01, 0.03)}}},
+        }
+    results = {"populations": {"501": population("xgb"), "502": population("lstm")}}
+    comparison_report.add_v3_results(results)
+    assert results["auc_band"]["met"] is met
+    assert results["data_acceptance"] == (
+        f"AUC band 0.85-0.93 {'met' if met else 'missed'} on the new populations (R2): "
+        f"{auc:.4f} on 501, {auc:.4f} on 502"
+    )
+    comparison_report.print_report(results)
+    printed = capsys.readouterr().out
+    assert results["data_acceptance"] in printed
+    assert "the populations disagree: none is picked" in printed
+    assert "lstm - xgb_weekly in pr_auc: separated" in printed

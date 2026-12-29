@@ -1,4 +1,4 @@
-"""Train and freeze the models of the model comparison, then score the new test data.
+"""Train and freeze the models of a model comparison, then score the new test data.
 
 The rules are in `docs/model_comparison_plan.md`, the settings in `comparison_config.py`. Run in
 this order:
@@ -10,10 +10,19 @@ this order:
 `train` uses train and val of `data/processed/` and writes the models under `models/` plus
 `docs/model_comparison_frozen.json`: every choice made on val and a SHA-256 of every model file.
 That file is committed before `score` runs. `score` refuses models that no longer match it and
-runs only once. The old test split files are never opened.
+runs only once. The test split files of the training data are never opened.
 
-That run is done and its frozen choices are in git, so `train` refuses to run again. To repeat it, give
-all three commands the same `--output-dir DIR`: everything is written there and nothing saved is touched.
+Without `--comparison` this is the comparison on v2.1. That run is done and its frozen choices are in git,
+so `train` refuses to run again. To repeat it, give all three commands the same `--output-dir DIR`:
+everything is written there and nothing saved is touched. The data has to be v2.1 then as well.
+
+The comparison on v3 (`tasks/next-data-version/spec.md`, "Comparison") names its data on the command line.
+BUILD has `raw/` and `processed/`, HOLDOUT has `seed_A/raw`, `seed_A/processed` and the same for B:
+
+  uv run python -m src.models.comparison train --comparison v3 --data-dir BUILD
+  uv run python -m src.models.comparison score --comparison v3 --holdout-dir HOLDOUT --holdout-seeds A B
+  uv run python -m src.evaluation.comparison_report --comparison v3 --data-dir BUILD \\
+      --holdout-dir HOLDOUT --holdout-seeds A B
 """
 
 from __future__ import annotations
@@ -37,19 +46,19 @@ from sklearn.pipeline import Pipeline, make_pipeline
 from sklearn.preprocessing import StandardScaler
 
 from src.dataset.aggregation import LAST_COLS, MEAN_COLS, STATIC_COLS
-from src.paths import REPO_ROOT
+from src.paths import RAW_DIR
 
 from .comparison_config import (
-    COMPARISON_SEEDS,
+    COMPARISONS,
     ENSEMBLE_PARTS,
     HOLDOUT_DIR,
-    HOLDOUT_SEEDS,
     LOGREG_PARAMS,
     MODELS,
-    PREFIX,
+    N_HOLDOUTS,
+    V2_1,
+    Comparison,
 )
 from .config import (
-    DATA_VERSION,
     LSTM_PARAMS,
     MODELS_DIR,
     PRECISION_FLOOR,
@@ -63,11 +72,8 @@ from .lstm_model import ChurnLSTM, train_lstm
 from .lstm_model import predict_proba as predict_lstm
 from .xgboost_model import train_xgboost
 
-FROZEN_PATH = REPO_ROOT / "docs" / "model_comparison_frozen.json"
-DATA_ACCEPTANCE = "AUC band missed on v2 (XGBoost v2 test 0.9400, band 0.85-0.93), waived"
 WEEKLY_COLS = MEAN_COLS + LAST_COLS  # the 28 features that change from week to week
 _JOBS = 2  # `nt` gives a job about half of the 4 cores
-OUTPUT_DIR_HELP = "folder for a repeated run (default: models/ and docs/, the saved comparison)"
 MODEL_SUFFIX = {"logreg": "joblib", "xgb": "json", "xgb_weekly": "json", "lstm": "pt"}
 
 Scores = dict[tuple[str, int], pd.Series]  # (model, seed) -> score per user_id
@@ -186,19 +192,38 @@ def calibrate(p: np.ndarray, calibration: dict[str, float]) -> np.ndarray:
 # Step 1: train and freeze
 # ---------------------------------------------------------------------------
 
-def model_path(models_dir: Path, model: str, seed: int) -> Path:
-    return models_dir / f"{PREFIX}_{model}_seed{seed}.{MODEL_SUFFIX[model]}"
+def model_path(models_dir: Path, model: str, seed: int, setup: Comparison = V2_1) -> Path:
+    return models_dir / f"{setup.prefix}_{model}_seed{seed}.{MODEL_SUFFIX[model]}"
 
 
-def output_paths(output_dir: Path | None) -> dict[str, Path]:
+def output_paths(output_dir: Path | None, setup: Comparison = V2_1) -> dict[str, Path]:
     """Arguments for `train`, `score` and the report. None = the folders of the saved comparison."""
     if output_dir is None:
-        return {"models_dir": MODELS_DIR, "frozen_path": FROZEN_PATH}
-    return {"models_dir": output_dir, "frozen_path": output_dir / FROZEN_PATH.name}
+        return {"models_dir": MODELS_DIR, "frozen_path": setup.frozen_path}
+    return {"models_dir": output_dir, "frozen_path": output_dir / setup.frozen_path.name}
 
 
-def scaler_path(models_dir: Path) -> Path:
-    return models_dir / f"{PREFIX}_lstm_scaler.joblib"
+def scaler_path(models_dir: Path, setup: Comparison = V2_1) -> Path:
+    return models_dir / f"{setup.prefix}_lstm_scaler.joblib"
+
+
+def require_only_players(processed_dir: Path, labels: pd.Series, complete: bool) -> None:
+    """Since v3 the splits hold only users who played in weeks 7-8. With `complete`, all of them.
+
+    So a dataset or population built before v3 is refused.
+    """
+    weekly = pd.read_parquet(
+        processed_dir / "weekly_features.parquet",
+        columns=["user_id", "week_num", "weekly_session_count"],
+    )
+    played = weekly[(weekly["week_num"] >= 3) & (weekly["weekly_session_count"] > 0)]
+    others = set(labels.index) - set(played["user_id"])
+    missing = set(played["user_id"]) - set(labels.index) if complete else ()
+    if others or missing:
+        raise ValueError(
+            f"{processed_dir} was not built as v3: {len(others):,} users without a session in "
+            f"weeks 7-8 are in the splits, {len(missing):,} with one are missing"
+        )
 
 
 def _sha256(path: Path) -> str:
@@ -268,16 +293,23 @@ def _val_metrics(y: np.ndarray, p: np.ndarray) -> dict[str, float]:
 def train(
     processed_dir: Path = PROCESSED_DIR,
     models_dir: Path = MODELS_DIR,
-    frozen_path: Path = FROZEN_PATH,
-    seeds: tuple[int, ...] = COMPARISON_SEEDS,
+    frozen_path: Path | None = None,  # None = where `setup` keeps it
+    seeds: tuple[int, ...] | None = None,  # None = those of `setup`
+    setup: Comparison = V2_1,
 ) -> dict:
     """Train everything on train/val, then save the models and all choices made on val."""
-    existing = sorted(p.name for p in models_dir.glob(f"{PREFIX}_*"))
+    frozen_path = frozen_path or setup.frozen_path
+    seeds = seeds or setup.seeds
+    existing = sorted(p.name for p in models_dir.glob(f"{setup.prefix}_*"))
     if existing or frozen_path.exists():
         raise FileExistsError(f"Already trained: {existing or frozen_path}")
 
     train_set, scaler = load_inputs(processed_dir, ("train",))
     val_set, _ = load_inputs(processed_dir, ("val",), scaler)
+    if setup.is_v3:
+        require_only_players(
+            processed_dir, pd.concat([train_set.labels, val_set.labels]), complete=False
+        )
     models, fit_info = _train_models(train_set, val_set, seeds)
 
     y_val = val_set.labels.to_numpy()
@@ -290,17 +322,17 @@ def train(
     scores = predict_all(models, weights, val_set)
 
     models_dir.mkdir(parents=True, exist_ok=True)
-    joblib.dump(scaler, scaler_path(models_dir))
+    joblib.dump(scaler, scaler_path(models_dir, setup))
     files = {}
     for (name, seed), model in models.items():
-        path = model_path(models_dir, name, seed)
+        path = model_path(models_dir, name, seed, setup)
         _save_model(model, name, path)
         files[path.name] = _sha256(path)
-    files[scaler_path(models_dir).name] = _sha256(scaler_path(models_dir))
+    files[scaler_path(models_dir, setup).name] = _sha256(scaler_path(models_dir, setup))
 
     frozen = {
-        "data_version": DATA_VERSION,
-        "data_acceptance": DATA_ACCEPTANCE,
+        "data_version": setup.data_version,
+        "data_acceptance": setup.data_acceptance,
         "seeds": list(seeds),
         "train_users": len(train_set.labels),
         "train_churn_rate": float(train_set.labels.mean()),
@@ -317,7 +349,7 @@ def train(
         },
         "sha256": files,
     }
-    _save_scores(models_dir / f"{PREFIX}_predictions_val.parquet", val_set.labels, scores)
+    _save_scores(predictions_path(models_dir, "val", setup), val_set.labels, scores)
     frozen_path.write_text(json.dumps(frozen, indent=2) + "\n")
     return frozen
 
@@ -326,8 +358,22 @@ def train(
 # Step 2: score the new populations
 # ---------------------------------------------------------------------------
 
-def predictions_path(models_dir: Path, holdout_seed: int) -> Path:
-    return models_dir / f"{PREFIX}_predictions_{holdout_seed}.parquet"
+def predictions_path(models_dir: Path, which: int | str, setup: Comparison = V2_1) -> Path:
+    """`which` is the generator seed of a population, or "val"."""
+    return models_dir / f"{setup.prefix}_predictions_{which}.parquet"
+
+
+def check_holdout_seeds(
+    holdout_seeds: tuple[int, ...] | None, setup: Comparison = V2_1
+) -> tuple[int, ...]:
+    """The populations to use: those given, else those of `setup`. Refuses what `setup` forbids."""
+    seeds = tuple(holdout_seeds or setup.holdout_seeds or ())
+    forbidden = sorted(set(seeds) & set(setup.forbidden_holdout_seeds))
+    if forbidden:
+        raise ValueError(f"Generator seeds {forbidden} are already used and must not be scored")
+    if setup.is_v3 and (len(seeds) != N_HOLDOUTS or len(set(seeds)) != N_HOLDOUTS):
+        raise ValueError(f"Give the generator seeds of {N_HOLDOUTS} different populations: {seeds}")
+    return seeds
 
 
 def _save_scores(path: Path, labels: pd.Series, scores: Scores) -> None:
@@ -337,9 +383,19 @@ def _save_scores(path: Path, labels: pd.Series, scores: Scores) -> None:
     frame.reset_index().to_parquet(path, index=False)
 
 
-def load_frozen(frozen_path: Path, models_dir: Path) -> dict:
-    """Read the frozen choices and check that every model file is still the frozen one."""
+def read_frozen(frozen_path: Path, setup: Comparison = V2_1) -> dict:
+    """Read the frozen choices and check that they belong to `setup`."""
     frozen = json.loads(frozen_path.read_text())
+    if frozen["data_version"] != setup.data_version:
+        raise ValueError(
+            f"{frozen_path} is for {frozen['data_version']}, not for {setup.data_version}"
+        )
+    return frozen
+
+
+def load_frozen(frozen_path: Path, models_dir: Path, setup: Comparison = V2_1) -> dict:
+    """Read the frozen choices and check that every model file is still the frozen one."""
+    frozen = read_frozen(frozen_path, setup)
     changed = [
         name for name, digest in frozen["sha256"].items() if _sha256(models_dir / name) != digest
     ]
@@ -351,43 +407,103 @@ def load_frozen(frozen_path: Path, models_dir: Path) -> dict:
 def score(
     holdout_dir: Path = HOLDOUT_DIR,
     models_dir: Path = MODELS_DIR,
-    frozen_path: Path = FROZEN_PATH,
-    holdout_seeds: tuple[int, ...] = HOLDOUT_SEEDS,
+    frozen_path: Path | None = None,  # None = where `setup` keeps it
+    holdout_seeds: tuple[int, ...] | None = None,  # None = those of `setup`
+    setup: Comparison = V2_1,
 ) -> None:
     """Score all users of every new population with the frozen models and save the scores."""
-    frozen = load_frozen(frozen_path, models_dir)
-    done = [s for s in holdout_seeds if predictions_path(models_dir, s).exists()]
+    holdout_seeds = check_holdout_seeds(holdout_seeds, setup)
+    frozen = load_frozen(frozen_path or setup.frozen_path, models_dir, setup)
+    # Any population, not only the given ones: nobody gets a second try with other users.
+    val = predictions_path(models_dir, "val", setup)
+    done = sorted(
+        p.name for p in models_dir.glob(predictions_path(models_dir, "*", setup).name) if p != val
+    )
     if done:
         raise FileExistsError(f"Already scored: {done}. The new test data is scored once")
 
-    scaler = joblib.load(scaler_path(models_dir))
+    scaler = joblib.load(scaler_path(models_dir, setup))
     models = {
-        (name, seed): _load_model(name, model_path(models_dir, name, seed), scaler.n_features_in_)
+        (name, seed): _load_model(
+            name, model_path(models_dir, name, seed, setup), scaler.n_features_in_
+        )
         for name in MODELS
         if name in MODEL_SUFFIX
         for seed in frozen["seeds"]
     }
     weights = {seed: frozen["models"]["ensemble"][str(seed)]["w"] for seed in frozen["seeds"]}
+    # Read every population before the first one is scored: a broken file must not use up the other.
+    populations = {}
     for holdout_seed in holdout_seeds:
         # The three split files of a new population are one test set here.
         folder = holdout_dir / f"seed_{holdout_seed}" / "processed"
-        inputs, _ = load_inputs(folder, ("train", "val", "test"), scaler)
+        populations[holdout_seed], _ = load_inputs(folder, ("train", "val", "test"), scaler)
+        if setup.is_v3:
+            require_only_players(folder, populations[holdout_seed].labels, complete=True)
+    for holdout_seed, inputs in populations.items():
         scores = predict_all(models, weights, inputs)
-        path = predictions_path(models_dir, holdout_seed)
+        path = predictions_path(models_dir, holdout_seed, setup)
         _save_scores(path, inputs.labels, scores)
         print(f"{holdout_seed}: {len(inputs.labels):,} users scored -> {path.name}")
+
+
+def add_arguments(parser: argparse.ArgumentParser) -> None:
+    """The options that `train`, `score` and the report share."""
+    parser.add_argument(
+        "--comparison", choices=list(COMPARISONS), default="v2.1", help="default: %(default)s"
+    )
+    parser.add_argument(
+        "--data-dir", type=Path,
+        help="dataset the models are trained on, with raw/ and processed/ (v2.1: default data/)",
+    )
+    parser.add_argument(
+        "--holdout-dir", type=Path,
+        help="folder with the populations, seed_<seed>/ each (v2.1: default scratch/holdout/)",
+    )
+    parser.add_argument(
+        "--holdout-seeds", type=int, nargs="+", metavar="SEED",
+        help="generator seeds of the populations (v2.1: default 1001 1002)",
+    )
+    parser.add_argument(
+        "--output-dir", type=Path,
+        help="folder for a repeated run (default: models/ and docs/, the saved comparison)",
+    )
+
+
+def require_arguments(
+    parser: argparse.ArgumentParser, args: argparse.Namespace, *names: str
+) -> Comparison:
+    """The chosen comparison. v3 has no default data, so the step's options must be given."""
+    setup = COMPARISONS[args.comparison]
+    missing = [f"--{n.replace('_', '-')}" for n in names if getattr(args, n) is None]
+    if setup.is_v3 and missing:
+        parser.error(f"--comparison {args.comparison} needs {', '.join(missing)}")
+    return setup
+
+
+def data_dirs(data_dir: Path | None) -> tuple[Path, Path]:
+    """(raw, processed) of the training data."""
+    return (RAW_DIR, PROCESSED_DIR) if data_dir is None else (data_dir / "raw", data_dir / "processed")
 
 
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description="Train or score the compared models.")
     parser.add_argument("step", choices=["train", "score"])
-    parser.add_argument("--output-dir", type=Path, help=OUTPUT_DIR_HELP)
+    add_arguments(parser)
     args = parser.parse_args(argv)
-    paths = output_paths(args.output_dir)
     if args.step == "score":
-        score(**paths)
+        setup = require_arguments(parser, args, "holdout_dir", "holdout_seeds")
+        score(
+            holdout_dir=args.holdout_dir or HOLDOUT_DIR, holdout_seeds=args.holdout_seeds,
+            setup=setup, **output_paths(args.output_dir, setup),
+        )
         return
-    for name, by_seed in train(**paths)["models"].items():
+    setup = require_arguments(parser, args, "data_dir")
+    frozen = train(
+        processed_dir=data_dirs(args.data_dir)[1], setup=setup,
+        **output_paths(args.output_dir, setup),
+    )
+    for name, by_seed in frozen["models"].items():
         for seed, info in by_seed.items():
             fitted = {k: v for k, v in info.items() if k not in ("val", "calibration")}
             val = {k: round(v, 4) for k, v in info["val"].items()}
