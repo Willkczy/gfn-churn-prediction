@@ -41,7 +41,10 @@ left out of that check in this milestone.
 | # | Task | Agent | Dispatch | Result | Next step and why |
 |---|---|---|---|---|---|
 | 1 | Acceptance tests (step 2), `workers/01-acceptance-tests.md`, worktree `v3-acceptance-tests`, from `496e04b` | claude, `claude-opus-5-6`, high | `ctx_0696e3aff616` (task `task_cf2c0ac07b64`) | Succeeded, `3d50b0c`. 45 uv and 26 Spark tests fail on the current code, all by assertion and all in the new files; the old 261 + 10 pass. A throwaway implementation passes; 21 of 22 planted bugs are caught | Accepted. Scope clean, criteria unchanged. Next: implementation of data and features |
-| 2 | Data, features, dataset, validator (step 3, first task), `workers/02-data-and-features.md`, worktree `v3-implementation`, from `f4941bf` | claude, `claude-opus-5-6`, high | `ctx_3755708b255a` (task `task_ade5a702f726`) | running since 2026-12-28 | Then: two reviewers on this commit, and the comparison code (second task) to the same implementer |
+| 2 | Data, features, dataset, validator (step 3, first task), `workers/02-data-and-features.md`, worktree `v3-implementation`, from `f4941bf` | claude, `claude-opus-5-6`, high | `ctx_3755708b255a` (task `task_ade5a702f726`) | Succeeded, `518396b..6cf1e76` (9 commits). On the trial build (seed 7): 366 uv tests pass with only the 3 Spark files skipped, 75 Spark tests, 32 of 32 validator checks, smoke test with unchanged floors. C6 (d) 1.35 / 1.35 / 1.34, C8 51.0%. On v2.1, 21 `data` tests fail, all on new rules. Golden files differ only in the 8 quality columns (and `crash_exit_ratio_last`) and in the users | Scope clean, acceptance tests and criteria unchanged, primary checkout unchanged. Review started; not merged before that |
+| 3a | Review 1 of the data part (step 4), `workers/03-review-data.md`, worktree `v3-review-codex`, at `6cf1e76` | codex, `gpt-6.3-astra`, medium | `ctx_3e0e7df2cc8b` (task `task_816a72515bf8`) | running since 2026-12-28 | |
+| 3b | Review 2 of the data part, same brief, worktree `v3-review-fable`, at `6cf1e76` | claude, `claude-fable-5-2`, high | `ctx_b41f8c0de8aa` (task `task_d5482ab95557`) | running since 2026-12-28 | |
+| 4 | Comparison code (step 3, second task), `workers/04-comparison-code.md`, sent to the implementer of task 2 | claude, `claude-opus-5-6`, high | follow-up of `ctx_3755708b255a` | running since 2026-12-28 | Files do not overlap with the review. Needs its own review |
 
 ### Questions of workers
 | Task | Question | Answer, and where it follows from |
@@ -59,6 +62,14 @@ left out of that check in this milestone.
 - C8 (45–55%) is meant for 50,000 users. A build of 2,000 has about 160 such users and can miss it by chance (56% once).
 - C6 (d): a correct generator gives about 1.32–1.37 according to the test author, less than the approximation in `acceptance.md`.
   The threshold of 1.20 stays.
+
+### Kept from the workers
+In the primary checkout, not in git: evidence of tasks 1 and 2 in `scratch/v3_checks/`, the trial build (seed 7, read only) in
+`scratch/v3_trial_seed7/`, its checksums in `scratch/v3_checks/trial_seed7.sha256`.
+
+### Open for the owner
+- `src/models/retraining.py` logs `DATA_VERSION` from `config.py`, which is now `v3`. If the saved results of the v2.1 retraining
+  simulation are logged again, they get the wrong version. The spec does not list the file. Proposed: allow this one label.
 
 ## Findings
 | # | Found by | Finding | Severity | Confirmed? | Fixed in |
