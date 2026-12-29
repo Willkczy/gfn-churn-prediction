@@ -42,7 +42,7 @@ left out of that check in this milestone.
 |---|---|---|---|---|---|
 | 1 | Acceptance tests (step 2), `workers/01-acceptance-tests.md`, worktree `v3-acceptance-tests`, from `496e04b` | claude, `claude-opus-5-6`, high | `ctx_0696e3aff616` (task `task_cf2c0ac07b64`) | Succeeded, `3d50b0c`. 45 uv and 26 Spark tests fail on the current code, all by assertion and all in the new files; the old 261 + 10 pass. A throwaway implementation passes; 21 of 22 planted bugs are caught | Accepted. Scope clean, criteria unchanged. Next: implementation of data and features |
 | 2 | Data, features, dataset, validator (step 3, first task), `workers/02-data-and-features.md`, worktree `v3-implementation`, from `f4941bf` | claude, `claude-opus-5-6`, high | `ctx_3755708b255a` (task `task_ade5a702f726`) | Succeeded, `518396b..6cf1e76` (9 commits). On the trial build (seed 7): 366 uv tests pass with only the 3 Spark files skipped, 75 Spark tests, 32 of 32 validator checks, smoke test with unchanged floors. C6 (d) 1.35 / 1.35 / 1.34, C8 51.0%. On v2.1, 21 `data` tests fail, all on new rules. Golden files differ only in the 8 quality columns (and `crash_exit_ratio_last`) and in the users | Scope clean, acceptance tests and criteria unchanged, primary checkout unchanged. Review started; not merged before that |
-| 3a | Review 1 of the data part (step 4), `workers/03-review-data.md`, worktree `v3-review-codex`, at `6cf1e76` | codex, `gpt-6.3-astra`, medium | `ctx_3e0e7df2cc8b` (task `task_816a72515bf8`) | running since 2026-12-28 | |
+| 3a | Review 1 of the data part (step 4), `workers/03-review-data.md`, worktree `v3-review-codex`, at `6cf1e76` | codex, `gpt-6.3-astra`, medium | `ctx_3e0e7df2cc8b` (task `task_816a72515bf8`) | Six findings, F1–F6, all reproduced by the coordinator. Not run by the reviewer: Spark, full suite, C9 | Wait for review 2, then one list to the implementer, so that it is one fix round |
 | 3b | Review 2 of the data part, same brief, worktree `v3-review-fable`, at `6cf1e76` | claude, `claude-fable-5-2`, high | `ctx_b41f8c0de8aa` (task `task_d5482ab95557`) | running since 2026-12-28 | |
 | 4 | Comparison code (step 3, second task), `workers/04-comparison-code.md`, sent to the implementer of task 2 | claude, `claude-opus-5-6`, high | `ctx_15518f622fe6` (task `task_460ed7cec1b0`), follow-up of `ctx_3755708b255a` | running since 2026-12-28 | Files do not overlap with the review. Needs its own review |
 
@@ -70,10 +70,20 @@ In the primary checkout, not in git: evidence of tasks 1 and 2 in `scratch/v3_ch
 ### Open for the owner
 - `src/models/retraining.py` logs `DATA_VERSION` from `config.py`, which is now `v3`. If the saved results of the v2.1 retraining
   simulation are logged again, they get the wrong version. The spec does not list the file. Proposed: allow this one label.
+- **F4, a gap in the approved spec.** It says that a session ending exactly at the cutoff counts as ended. Proposed: `end_time` <
+  cutoff instead of ≤, like the rule for refunds and payments. Then nothing that starts at or after the cutoff can change a
+  quality column. It concerns 19 sessions of the trial build. It changes the spec, the wording of C4 and one acceptance test,
+  before any result is known.
 
 ## Findings
 | # | Found by | Finding | Severity | Confirmed? | Fixed in |
 |---|---|---|---|---|---|
+| F1 | Review 1 | `validate.py:162`: the validator accepts two cancels of one user and a downgrade in the first half of the window | blocking | Yes. The trial build has no such case (C7 checks it); the gap is in the validator | |
+| F2 | Review 1 | `tests/test_v3_rules.py:231`: an event without a date passes C7 and the validator | important | Yes. The generator never makes one. The test file may only be changed by its author | |
+| F3 | Review 1 | `generate_payments.py:77`: without any refund, `refund_date` is saved with type null instead of date | blocking | Yes, with a population of one user | |
+| F4 | Review 1 | A session starting exactly at the cutoff cuts a running one to end exactly at the cutoff. That one then counts as ended, so its quality columns depend on the prediction window. The code follows the spec; the spec has the gap | important | Yes. One user of 50,000 in the trial build (U031986). C3 cannot see it, because it changes the tables after generation | **Owner decides**, see below |
+| F5 | Review 1 | `configs/feature_spec.md` describes `vs_baseline`, the slope and `new_game_trial_rate` differently from the code | minor | Text confirmed; older than this change. Changing features is out of scope, so the text has to follow the code | |
+| F6 | Review 1 | `configs/data_design.md:137` calls cancels a strong churn signal, but none is dated before the cutoff | minor | Yes, older than this change | |
 
 ## Freeze
 - Commit: `<hash>`; model checksums: `<file>`

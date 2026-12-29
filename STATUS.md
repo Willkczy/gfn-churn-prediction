@@ -38,6 +38,8 @@ again and new test users:
 How to continue: `agents/coordinator.md`, from the step named under "Now".
 
 ## Waiting for the owner
+0. **Next data version,** two small questions in `tasks/next-data-version/log.md`, "Open for the owner": the version label in
+   `retraining.py`, and whether a session ending exactly at the cutoff counts as ended.
 1. **M10,** after the next data version: account, region, budget, batch or real-time (CHECKPOINT 5). Its text still says to deploy XGBoost v2, which
    the model comparison does not support.
 2. **Smaller:** nightly schedule for the training smoke test; `develop` → `main`; the tag `v0.4.0-phase4`.
