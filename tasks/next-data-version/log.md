@@ -47,7 +47,9 @@ left out of that check in this milestone.
 | 4 | Comparison code (step 3, second task), `workers/04-comparison-code.md`, sent to the implementer of task 2 | claude, `claude-opus-5-6`, high | `ctx_15518f622fe6` (task `task_460ed7cec1b0`), follow-up of `ctx_3755708b255a` | Succeeded, `a49c9ae`. 408 uv tests pass, only the 3 Spark files skipped. The v2.1 report gives the saved numbers (1,419 values, largest difference 1.4e-15). No test trains for real, shown by breaking the refusals | Scope clean. Reviewed in 5a and 5b |
 | 5a | Review 1 of the comparison code (step 4), `workers/05-review-comparison.md`, worktree `v3-review2-codex`, at `a49c9ae` | codex, `gpt-6.3-astra`, medium | `ctx_90d069afb10b` (task `task_fca52f148e09`) | Eight findings, G1–G8, all reproduced by the coordinator with the reviewer's scripts. No error in a verdict, the rule or the resampling | Wait for review 5b, then one list to the implementer |
 | 5b | Review 2 of the comparison code, same brief, worktree `v3-review2-fable`, at `a49c9ae` | claude, `claude-fable-5-2`, high | `ctx_c4d27172fc1a` (task `task_2921f7f80795`) | running since 2026-12-28 | |
-| 6 | **Fix round 1 of the data part** (step 5), `workers/06-fix-1-data.md`: F1, F2 (validator only), F3, F5, F6, F7 | the implementer | `ctx_0ddcd2ff50b7` (task `task_e2b80ccd50a5`) | running since 2026-12-28 | Then the two reviewers recheck their own findings on the fix commit |
+| 6 | **Fix round 1 of the data part** (step 5), `workers/06-fix-1-data.md`: F1, F2 (validator only), F3, F5, F6, F7 | the implementer | `ctx_0ddcd2ff50b7` (task `task_e2b80ccd50a5`) | Succeeded, `9e9a992..d70870b` (5 commits). All six fixed. 437 uv and 75 Spark tests pass, only the 3 Spark files skipped in uv; the new tests fail on the old code; the trial build is valid without a rebuild and its payments and events are unchanged | Scope clean. Recheck in 7a and 7b |
+| 7a | Recheck of review 1 (F1, F2, F3, F5, F6), `workers/07-recheck-1-data.md`, at `d70870b` | the reviewer of 3a | `ctx_f98f5bc85df9` (task `task_ba32f6229048`) | running since 2026-12-28 | |
+| 7b | Recheck of review 2 (F1, F7), same brief, at `d70870b` | the reviewer of 3b | `ctx_80e020cb6f81` (task `task_1d01ea49655a`) | running since 2026-12-28 | |
 
 ### Questions of workers
 | Task | Question | Answer, and where it follows from |
@@ -70,6 +72,15 @@ left out of that check in this milestone.
 In the primary checkout, not in git: evidence of tasks 1 and 2 in `scratch/v3_checks/`, the trial build (seed 7, read only) in
 `scratch/v3_trial_seed7/`, its checksums in `scratch/v3_checks/trial_seed7.sha256`.
 
+### To do for the author of the acceptance tests, in one task
+- F2: an event without a date must break a rule of C7.
+- F7: `tests/test_v3_build.py` run alone with a mistyped `GFN_DATA_DIR` must not end with exit 0.
+- F4, if the owner agrees: a session that ends exactly at the cutoff does not count.
+
+### Noticed, for the write-up
+- `engagement_decay.py` (a comment) and `data_design.md` ("Noise & Non-Stationarity") say that hot weeks wash out of the
+  `vs_baseline` features. The code divides raw values, so they stay in. Older than this milestone, not a change of `v3`.
+
 ### Open for the owner
 - `src/models/retraining.py` logs `DATA_VERSION` from `config.py`, which is now `v3`. If the saved results of the v2.1 retraining
   simulation are logged again, they get the wrong version. The spec does not list the file. Proposed: allow this one label.
@@ -81,13 +92,13 @@ In the primary checkout, not in git: evidence of tasks 1 and 2 in `scratch/v3_ch
 ## Findings
 | # | Found by | Finding | Severity | Confirmed? | Fixed in |
 |---|---|---|---|---|---|
-| F1 | Review 1 | `validate.py:162`: the validator accepts two cancels of one user and a downgrade in the first half of the window | blocking | Yes. The trial build has no such case (C7 checks it); the gap is in the validator. Review 2 found the second cancel too (minor) | |
-| F2 | Review 1 | `tests/test_v3_rules.py:231`: an event without a date passes C7 and the validator | important | Yes. The generator never makes one. The test file may only be changed by its author | |
-| F3 | Review 1 | `generate_payments.py:77`: without any refund, `refund_date` is saved with type null instead of date | blocking | Yes, with a population of one user | |
+| F1 | Review 1 | `validate.py:162`: the validator accepts two cancels of one user and a downgrade in the first half of the window | blocking | Yes. The trial build has no such case (C7 checks it); the gap is in the validator. Review 2 found the second cancel too (minor) | `9e9a992` |
+| F2 | Review 1 | `tests/test_v3_rules.py:231`: an event without a date passes C7 and the validator | important | Yes. The generator never makes one. The test file may only be changed by its author | `9e9a992` (validator). Acceptance test: open, its author |
+| F3 | Review 1 | `generate_payments.py:77`: without any refund, `refund_date` is saved with type null instead of date | blocking | Yes, with a population of one user | `4966a3a` |
 | F4 | Reviews 1 and 2 | A session starting exactly at the cutoff cuts a running one to end exactly at the cutoff. That one then counts as ended, so its quality columns depend on the prediction window. The code follows the spec; the spec has the gap | important | Yes. One user of 50,000 in the trial build (U031986). C3 cannot see it, because it changes the tables after generation | **Owner decides**, see below |
-| F5 | Review 1 | `configs/feature_spec.md` describes `vs_baseline`, the slope and `new_game_trial_rate` differently from the code | minor | Text confirmed; older than this change. Changing features is out of scope, so the text has to follow the code | |
-| F6 | Review 1 | `configs/data_design.md:137` calls cancels a strong churn signal, but none is dated before the cutoff | minor | Yes, older than this change | |
-| F7 | Review 2 | `src/paths.py:19`: a mistyped `GFN_DATA_DIR` skips all `data` tests with exit 0 | minor | Yes, 56 skipped, exit 0 | |
+| F5 | Review 1 | `configs/feature_spec.md` describes `vs_baseline`, the slope and `new_game_trial_rate` differently from the code | minor | Text confirmed; older than this change. Changing features is out of scope, so the text has to follow the code | `0e608e2` |
+| F6 | Review 1 | `configs/data_design.md:137` calls cancels a strong churn signal, but none is dated before the cutoff | minor | Yes, older than this change | `d70870b` |
+| F7 | Review 2 | `src/paths.py:19`: a mistyped `GFN_DATA_DIR` skips all `data` tests with exit 0 | minor | Yes, 56 skipped, exit 0 | `e2e5cb1` |
 | F8 | Review 2 | `DATA_VERSION = "v3"` would label v2.1 results of `comparison.py` and `retraining.py` as v3 | minor | Yes, known before | `comparison.py`: `a49c9ae`. `retraining.py`: **owner decides**, see above |
 | F9 | Review 2 | The churn band test covers R1b only, R1a has no test | minor | Rejected as a defect: R1a is a result, measured in step 6. The pipeline prints it | – |
 | F10 | Review 2 | `AGENTS.md` says 29 checks (now 32) and lists payments without `refund_date` | minor | Yes | with the write-up, step 9 |
