@@ -54,7 +54,7 @@ left out of that check in this milestone.
 | 9a | Recheck of review 5a, `workers/09-recheck-1-comparison.md`, at `7ed66f8` | the reviewer of 5a | `ctx_a90ba843fc0a` (task `task_3f1b42791f97`) | G2–G8 fixed, also in variations. G1 not fully (G12), and one new finding caused by the fix of G4 (G13) | Task 10, one list with 9b |
 | 9b | Recheck of review 5b, same brief, at `7ed66f8` | the reviewer of 5b | `ctx_020cdd188cc2` (task `task_5dcc57b283c1`) | All findings fixed or accepted, also in variations. The saved v2.1 files and the seed-7 trial build pass every new check. Three minor remainders caused by the fixes: G13 (found by both), G14, G15 | Task 10 |
 | 10 | **Fix round 2, the last one, of the comparison code** (step 5), `workers/10-fix-2-comparison.md`: G12–G15 | the implementer | `ctx_aaf0e1d21af4` (task `task_9c8b7e9bebeb`) | Succeeded, `0e3ece9`, `99e17cc`. G12–G15 fixed: the populations and a fingerprint of their data are written down before the first prediction, and each file is renamed into place. 504 uv tests pass, only the 3 Spark files skipped; 25 safeguards removed one at a time are all caught; the v2.1 report is byte-identical. Unasked: `score` checks the features before it writes the record, the report checks both raw folders first | Scope clean. The coordinator repeated the 125 comparison tests. Recheck in 11a and 11b |
-| 11a | Last recheck of review 5a, `workers/11-recheck-2-comparison.md`, at `99e17cc` | the reviewer of 5a | `ctx_cbe4f3dac360` (task `task_8bfa0cbb760d`) | running | |
+| 11a | Last recheck of review 5a, `workers/11-recheck-2-comparison.md`, at `99e17cc` | the reviewer of 5a | `ctx_cbe4f3dac360` (task `task_8bfa0cbb760d`) | G12 and G13 fixed, also in variations; correct runs recover after a stop at any rename. One new finding caused by the fix: G16 | **Owner decides about G16**, together with the result of 11b |
 | 11b | Last recheck of review 5b, same brief, at `99e17cc` | the reviewer of 5b | `ctx_46ce4a08ca5c` (task `task_92d96dd50b8b`) | running | A confirmed finding still open after 11a and 11b goes to the owner |
 
 ### Questions of workers
@@ -92,7 +92,7 @@ uv run python -m src.models.comparison score --comparison v3 --holdout-dir HOLDO
 uv run python -m src.evaluation.comparison_report --comparison v3 --data-dir BUILD --holdout-dir HOLDOUT --holdout-seeds A B
 ```
 The data does not record its generator seed. So the coordinator checks the seed in the log of the generation, not only the
-name of the folder.
+name of the folder. And `src.dataset.validate` must pass on both populations directly before `score` (G16).
 
 ### Accepted as it is
 - `search_weight` stops if no weight reaches precision 0.75 on val. Very unlikely, and it stops before anything is saved. If it
@@ -138,6 +138,7 @@ name of the folder.
 | G13 | Rechecks 9a and 9b | `comparison.py:532, 557`: after an interruption while the scores are moved, a second try may use **another** second population, and the first scores are thrown away | blocking | Yes, by the script's output and the code. Caused by the fix of G4. It breaks "scored once" | `0e3ece9` |
 | G14 | Recheck 9b | `comparison.py:302`: a run stopped after the last move is complete, but `score` refuses it and `train` trains again | minor | Yes, repeated by the coordinator | `0e3ece9` |
 | G15 | Recheck 9b | `comparison.py:464`: `--holdout-seeds 1002 1001` rewrites the saved v2.1 results in another order | minor | Yes, repeated by the coordinator | `0e3ece9` |
+| G16 | Recheck 11a | `comparison.py:612–618`: the columns of the weekly table are not checked before the populations are written down. With week 1 missing in the second population, the first is scored, the second fails, and the repaired file is refused as other data. The run cannot be finished | important | Yes, by the script's output and the code. No wrong result, it stops with an error. `src.dataset.validate` finds the missing week (4 of 32 checks fail; tried by the coordinator). It does not find week numbers stored as float, but that case can be repaired | **Owner decides**: both fix rounds are used up |
 
 ## Freeze
 - Commit: `<hash>`; model checksums: `<file>`
