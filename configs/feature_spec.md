@@ -7,7 +7,7 @@
 > **Prediction cutoff:** all durations stop at 2024-02-26 00:00. A session still running then counts in
 > week 8 with its minutes up to the cutoff only (`temporal_conventions.md` §2). This concerns
 > `avg_session_duration_min`, `total_playtime_min`, `session_regularity`, `total_playtime_min_norm`,
-> `playtime_wow_change`, `playtime_vs_baseline`, `rolling_avg_playtime_slope`, `top_game_concentration`,
+> `playtime_wow_change`, `playtime_vs_baseline`, `playtime_slope`, `top_game_concentration`,
 > `daily_playtime_std`, `daily_playtime_cv` and `session_duration_std`.
 > What is known only when a session ends (section 3) and refunds (section 6) have their own cutoff rule.
 
@@ -23,17 +23,19 @@
 - [x] `weekly_session_count_norm` — session count / population median for that week
 - [x] `total_playtime_min_norm` — playtime / population median for that week
 
-> Removes hot-week effects (1.3-1.8x global activity spikes). Medians computed from active users only (before zero-fill). Trend features (wow_change, vs_baseline) are computed on normalized values.
+> Removes hot-week effects (1.3-1.8x global activity spikes). Medians computed from active users only (before zero-fill). The `wow_change` features use the normalized values. The `vs_baseline` features and `playtime_slope` use the raw ones, so a hot week stays in them.
 
 ## 2. Engagement Decay
 - [x] `session_count_wow_change` — week-over-week session count change rate (week 1 = null)
 - [x] `playtime_wow_change` — week-over-week playtime change rate (week 1 = null)
-- [x] `rolling_avg_playtime_slope` — slope of 4-week rolling average playtime (computed at aggregation)
+- [x] `playtime_slope` — slope of a straight line (least squares) through the four weekly `total_playtime_min`, in minutes per
+  week. One value per user, computed at aggregation and only for XGBoost. No rolling average
 - [x] `longest_inactive_days` — max consecutive days with no session (within obs window). The streak keeps
   running across weeks, and each week holds the longest streak that reaches into it. A user without any
   session has 7, 14, 21, 28
-- [x] `session_count_vs_baseline` — obs window avg session count / baseline (week 1–4) avg
-- [x] `playtime_vs_baseline` — obs window avg playtime / baseline avg playtime
+- [x] `session_count_vs_baseline` — session count of **that week** / the user's average per week in weeks 1–4 (their total / 4).
+  One value per week, not the average of the observation window. Null without sessions in weeks 1–4
+- [x] `playtime_vs_baseline` — the same with `total_playtime_min`
 
 **Note**: Week 1–4 is a historical baseline for trend features — detecting decline relative to the user's own prior activity, not just cross-user comparison.
 
@@ -56,7 +58,9 @@ before the cutoff.
 ## 4. Game Diversity
 - [x] `unique_games_played` — distinct games per week
 - [x] `genre_entropy` — Shannon entropy of genre distribution
-- [x] `new_game_trial_rate` — % of sessions on games not played before (week 1 = null)
+- [x] `new_game_trial_rate` — share of the **distinct games** of the week that the user did not play in an earlier week of the
+  observation window. Not a share of sessions, and games from weeks 1–4 count as new. Null in week 1, in a week without
+  sessions, and if the user had no session in the earlier weeks of the window
 - [x] `top_game_concentration` — % of playtime on most-played game
 
 ## 5. Playtime Volatility
@@ -112,7 +116,7 @@ The churn rate is the same in each split (stratification preserved). Up to `v2.1
 
 ## Design Decisions
 - `wow_change` features: week 1 = null (no prior week to compare)
-- `rolling_avg_playtime_slope`: computed at the aggregation layer, not per-week
+- `playtime_slope`: computed at the aggregation layer, not per-week
 - `frame_drop_rate`: simplified to AVG(drops) since total_frames isn't in the schema
 - `quality_downgrade_count`: deferred — requires defining "usual resolution" per user
 - `new_game_trial_rate`: week 1 = null (no history to compare against)
