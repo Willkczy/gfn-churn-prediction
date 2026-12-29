@@ -18,7 +18,7 @@
 **Temporal Design** (week numbers are 1-indexed calendar weeks — see [configs/temporal_conventions.md](configs/temporal_conventions.md)):
 - 12-week window: 2024-01-01 ~ 2024-03-25
 - Week 1–4: historical baseline | Week 5–8: observation (features) | Week 9–10: prediction (churn label) | Week 11–12: buffer
-- About_to_churn decay: starts in week 6, 7 or 8, 0.25 less per week; from week 9 zero, or 0.15–0.30 for partial churners
+- About_to_churn decay: starts in week 6, 7 or 8, 0.25 less per week, but for partial churners never below their floor of 0.15–0.30; from week 9 zero, or that floor
 
 ---
 
