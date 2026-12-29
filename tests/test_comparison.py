@@ -60,7 +60,10 @@ def _make_population(folder, seed, n=600, windows=DEFAULT_WINDOWS, split_from=No
     weekly.to_parquet(processed / "weekly_features.parquet")
     # The pipeline compares the number of sessions in the features and in the raw data.
     n_obs = int(weekly["weekly_session_count"].sum())
-    obs = pd.DataFrame({"user_id": user_ids[0], "start_time": [pd.Timestamp(windows.obs_start)] * n_obs})
+    # Every user plays in the last two weeks before the cutoff, because only those are predicted.
+    assert n_obs >= n
+    last_week = pd.Timestamp(windows.obs_end) - pd.Timedelta(weeks=1)
+    obs = pd.DataFrame({"user_id": np.resize(user_ids, n_obs), "start_time": last_week})
     pd.concat([early, obs, late]).to_parquet(raw / "session_logs.parquet")
     dataset_pipeline.run(raw, processed, windows, split_from)
     return raw, processed
