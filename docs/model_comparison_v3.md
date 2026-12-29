@@ -21,8 +21,8 @@ The Phase 4 criterion stays **not met**; this comparison does not test it.
 ## Data
 
 `v3` removes the known leak at the cutoff and the known generator bugs, and predicts only users who played in the last two
-weeks before the cutoff (`configs/data_design.md`, "v3"). Its users and sessions differ from `v2.1`, so **the numbers here
-cannot be compared with `docs/model_comparison.md`**.
+weeks before the cutoff (`configs/data_design.md`, "v3"). The 50,000 users of seed 42 are the same as in `v2`, but
+the sessions and the predicted users differ, so **the numbers here cannot be compared with `docs/model_comparison.md`**.
 
 | | `v3` | 7778 | 8773 |
 |---|---|---|---|
@@ -65,8 +65,8 @@ The rule takes the first of A, B, C, D whose range of "best minus this model" en
 | C | best | | +0.0006 | −0.0066 to +0.0077 |
 | D | +0.0054 | −0.0018 to +0.0129 | best | |
 
-- **"Highest mean" is not "best model".** The ranges of the best model against B include 0 on both populations.
-- On 8773, A is recommended because D is ahead of it by less than the margin, not because A scores highest.
+- The ranges of the best model against B include 0 on both populations.
+- On 8773, A is recommended because D leads it by less than the margin.
 - On 7778 the result depends on the seeds: with test users only, B's range ends at +0.0086 and the rule would name B.
 
 **R4, C minus B:** +0.0022 (−0.0089 to +0.0135) on 7778 and +0.0011 (−0.0095 to +0.0120) on 8773. Not separated does
@@ -74,7 +74,7 @@ not mean equally good: differences of about 0.01 either way remain possible.
 
 ## R5: secondary measures
 
-They do not count for the recommendation. Each cell: 7778 / 8773.
+Not part of the rule. Each cell: 7778 / 8773.
 
 | | ROC-AUC | Recall, top 13.1% flagged | Brier, raw | Brier, calibrated |
 |---|---|---|---|---|
@@ -93,8 +93,9 @@ They do not count for the recommendation. Each cell: 7778 / 8773.
 
 ### Inside `about_to_churn`
 
-78.3% and 78.6% of this group churn, and it holds 78% of all churners. Every model finds the group (ROC-AUC at least 0.992).
-**None can tell who in it leaves:** no range lies wholly above 0.5.
+78.3% and 78.6% of this group churn, and it holds 77.9% and 78.4% of the predicted users who churn. Every
+model finds the group (ROC-AUC at least 0.992). **Inside it, no model was shown to rank churners above the others:** no range
+lies wholly above 0.5. That of the LSTM on 7778 lies wholly below it.
 
 | ROC-AUC inside the group | 7778 | 95% range | 8773 | 95% range |
 |---|---|---|---|---|
@@ -105,8 +106,9 @@ They do not count for the recommendation. Each cell: 7778 / 8773.
 | D | 0.485 | 0.470–0.500 | 0.496 | 0.481–0.511 |
 | No model: fewest sessions in weeks 7–8 | 0.547 | 0.531–0.563 | 0.551 | 0.535–0.567 |
 
-Fewer sessions in weeks 1–4 gives 0.566 and 0.581 (no range computed). So a weak signal exists that no model uses. Knowing only
-the persona, which no model may see, gives PR-AUC 0.686 and 0.691.
+Two counts without a model score higher here: fewest sessions in weeks 7–8, with both ranges above 0.5, and fewest in weeks 1–4,
+with 0.566 and 0.581 (no range computed). Session counts of both periods also enter the
+models, the early ones through the baseline ratios; how they are used was not examined. Knowing only the persona, which no model may see, gives PR-AUC 0.686 and 0.691.
 
 ## Recomputation
 
@@ -120,7 +122,7 @@ The closest call, A on 8773, ends at 0.0095 there and 0.0093 here.
 
 - **Training stops early in many runs.** The LSTM's best epoch is the first in 12 of 20 seeds. The ensemble is XGBoost alone
   (weight 1.0) in 10 of 20.
-- The populations differ from the training data in their hot weeks too: week 8 is hot only in training. The effect was not isolated.
+- Week 8 is hot only in the training data. The effect was not isolated.
 - All fixes were made at once; what each one changed is unknown.
 - Both populations test the same trained models. The ranges do not cover another draw of training users.
 - Limits of the data: `configs/data_design.md`, "Known limits". It is synthetic, so nothing here is about real players.
@@ -130,14 +132,22 @@ The closest call, A on 8773, ends at 0.0095 there and 0.0093 here.
 ## Reproduce
 
 `v3` is in `scratch/v3/`, the populations in `scratch/v3_holdout/`, the models and scores in `models/comparison_v3_*`. All of it is on the
-owner's Mac and not in git. Set `OMP_NUM_THREADS=1`. Build commands: `AGENTS.md`, "Commands".
+owner's Mac and not in git. Set `OMP_NUM_THREADS=1`.
 
 ```bash
 # The tables, from the saved scores. Writes models/comparison_v3_results.json again
 uv run python -m src.evaluation.comparison_report --comparison v3 --data-dir scratch/v3 \
   --holdout-dir scratch/v3_holdout --holdout-seeds 7778 8773
 
-# Everything again, in a new folder: without --output-dir, train refuses
+# The data again, in a new folder. Seed 42 is v3, the others are the populations
+for s in 42 7778 8773; do
+  B=scratch/repeat_data/seed_$s
+  uv run python -m src.data_generation.run_all --scale small --seed $s --output-dir $B/raw
+  # here: the Spark command of AGENTS.md, "Features of 50,000 users", with <build> = $B
+  uv run python -m src.dataset.pipeline --raw-dir $B/raw --processed-dir $B/processed
+done
+
+# Training and scoring again. Without --output-dir, train refuses
 uv run python -m src.models.comparison train --comparison v3 --data-dir scratch/v3 --output-dir scratch/repeat_v3
 uv run python -m src.dataset.validate --raw-dir scratch/v3_holdout/seed_7778/raw \
   --processed-dir scratch/v3_holdout/seed_7778/processed    # the same for 8773, directly before score
