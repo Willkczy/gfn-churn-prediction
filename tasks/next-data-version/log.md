@@ -78,6 +78,8 @@ left out of that check in this milestone.
 | 22 | Recheck of the claims, `workers/22-recheck-claims.md`, at `c3f842f` | the reviewer of task 20 | `ctx_634573265472` (task `task_437581071dae`) | All findings corrected. One minor slip from the correction: the reproduction commands rebuild the data in one folder and read another | Sent to the writer as a short message, checked by the coordinator. Then merge and PR |
 | 23 | One path in the reproduction commands | the writer of task 19 | `ctx_912592423405` (task `task_7643abd357a5`) | Succeeded, `ab5b15e` | Options checked by the coordinator. Merged as `9aff9a1` |
 | – | **Final check of the merged state** `9aff9a1` | coordinator | – | ruff; 516 uv tests on `scratch/v3`, only the 3 Spark files skipped; 81 Spark tests, none skipped; validator 32 of 32; `data/`, `models/` and `docs/` unchanged by the tests; the 488 files of C12 unchanged. Output in `scratch/v3_checks/final/` | PR to `develop`. The owner merges |
+| – | **PR #17** opened on 2026-12-29 | coordinator | – | The checks on GitHub fail: 1 of 460 tests, `test_c9_decay_profiles_are_the_ones_of_v2`. Not the data: the Mac rounds `low + range * random` once, GitHub's processor twice. Calculated in two steps here, the checksum is exactly GitHub's; 392 of 7,429 values differ by at most 5.6e-17 (`scratch/v3_checks/final/ci_rounding.py`) | Task 24 |
+| 24 | Make this test independent of the rounding, `workers/24-ci-rounding.md` | the author of the acceptance tests | `ctx_c7702a108649` (task `task_4ce9c375c624`) | running | C9 does not change. Then push and watch GitHub |
 
 ### Questions of workers
 | Task | Question | Answer, and where it follows from |
