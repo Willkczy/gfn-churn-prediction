@@ -18,7 +18,7 @@
 **Temporal Design** (week numbers are 1-indexed calendar weeks — see [configs/temporal_conventions.md](configs/temporal_conventions.md)):
 - 12-week window: 2024-01-01 ~ 2024-03-25
 - Week 1–4: historical baseline | Week 5–8: observation (features) | Week 9–10: prediction (churn label) | Week 11–12: buffer
-- About_to_churn decay: factor 1.00 → 0.75 → 0.50 → 0.25 across weeks 5–8, hits 0.00 at week 9
+- About_to_churn decay: starts in week 6, 7 or 8, 0.25 less per week, but for partial churners never below their floor of 0.15–0.30; from week 9 zero, or that floor
 
 ---
 
@@ -91,6 +91,10 @@
 - [ ] Follow-up approved at CHECKPOINT 4
   - [x] Fix two feature bugs → `data_version=v2.1-feature-fix`: same raw data, users, labels and splits; val scores unchanged (`configs/data_design.md`, "v2.1")
   - [x] Compare the models again on equal terms: the rule fixed in advance recommends the LSTM on both new test populations (`docs/model_comparison.md`), without showing that XGBoost on weekly values is worse; does not change the M7 verdict
+- [x] Next data version `v3` (2026-12-29) — `configs/data_design.md`, "v3". `v3` missed its AUC band (XGBoost ROC-AUC 0.9311 and 0.9365 on two new test populations, band 0.85–0.93). The owner waived that on 2026-12-29; a waiver is not a pass. Built in `scratch/v3/`; `data/` still holds `v2`/`v2.1`
+  - [x] Known leak and generator bugs fixed, only users who still play are predicted, validator with 32 checks. Churn 13.56% of all users (band 13–18%) and 13.12–13.14% of the predicted ones (band 12–18%): both met
+  - [x] Five models compared with 20 seeds on two new populations — `docs/model_comparison_v3.md`. The populations recommend different models (LSTM, XGBoost), so none is picked; LSTM and XGBoost on weekly values not separated. The M7 verdict stays **not met**
+  - [ ] Replace `data/raw/` and `data/processed/` with `v3` (owner)
 - [x] Phase 5: Experiment tracking (MLflow — pulled forward to before LSTM work, M3)
 - [x] M9: full-scale data run (200K users) — `docs/full_scale_run.md`. Spark needs no tuning, all 27 checks pass, churn 13.75%; four times the users (train and val) raise XGBoost's PR-AUC by 0.023, of which the training users alone give 0.016
 - [ ] Phase 6: AWS deployment — on hold by the owner (2026-12-26)
@@ -101,13 +105,13 @@
   - [ ] CloudWatch (needs Phase 6), final README overhaul
 
 **Generated data summary (small scale)**:
-| Table | Rows | File Size |
-|---|---|---|
-| game_catalog | 200 | 0.0 MB |
-| users | 50,000 | 0.5 MB |
-| session_logs | 3,560,610 | 94.5 MB |
-| subscription_events | 38,538 | 0.5 MB |
-| payments | 239,048 | 2.3 MB |
+| Table | Rows, `v2`/`v2.1` | Rows, `v3` (AUC band missed, waived, not passed) | File size, `v3` |
+|---|---|---|---|
+| game_catalog | 200 | 200 | 0.0 MB |
+| users | 50,000 | 50,000 | 0.5 MB |
+| session_logs | 3,560,610 | 3,558,601 | 92.4 MB |
+| subscription_events | 38,538 | 37,946 | 0.5 MB |
+| payments | 239,048 | 237,149 | 2.3 MB |
 
 **Current state and next step**: see `STATUS.md`.
 
@@ -163,7 +167,12 @@
 | 2026-12-27 | Second review of everything since `develop`, by another model (Codex). All tables reproduce and no verdict changes. Fixed now, without effect on any saved dataset, model or result: the validator counts the labels again from the raw sessions and the pipeline refuses raw data with missing days (29 checks); the retraining comparison checks the files it scores and that the window really is two weeks later; the LSTM input has a fixed list of columns and no user can get a week of another one; a gain of exactly 2 points counts; the comparison can be repeated with `--output-dir`. Corrected in the documents: +0.024 is +0.023 (M9), and "uses nothing after the cutoff" was wrong. **Left for the next data version:** the quality columns of sessions running across the cutoff (a leak), the order of generated sessions, upgrades after their downgrade, and the third payment nobody skips | The leak is small on val (LSTM PR-AUC 0.736 → 0.729, same order of the models), and fixing it means new features and training everything again. Predicting only users who still play would need the same, so both can be done at once. The rows above keep their original wording |
 | 2026-12-27 | Everything since M2 merged to `develop`: PR #3 to #14, in order, each after its own tests. This includes Phase 4, whose merge had been held back since CHECKPOINT 4. No tag. First run of the training smoke test on GitHub: 2,000 users, Spark included, 29 of 29 checks, test ROC-AUC 0.938 and PR-AUC 0.720, both above the floors | Owner's decision. Merging does not change a result: the Phase 4 criterion stays **not met**, and v2's AUC band stays missed (waived, not passed). |
 | 2026-12-28 | Agent workflow set up: `AGENTS.md` (rules for every agent, Codex did not get `CLAUDE.md` before), `STATUS.md` (one page: now, next, open decisions), `agents/` (coordinator, implementer, reviewer), `tasks/_template/`, `.worktreeinclude` and `orca.yaml` for Orca worktrees. `DELEGATION_GUIDE.md` removed | One agent writes, several check: the leak in the quality columns was found by another model after a check by the same one had missed it. Rules, results and open decisions are kept; only their place changed |
+| 2026-12-28 | Next data version `v3` before M10. The owner approved its spec and acceptance criteria before the build: fix the leak in the quality columns, the session order, overlapping sessions, the third payment, impossible subscription events and refunds without a date; predict only users with a session in weeks 7–8; the AUC band of v2 (0.85–0.93) without tuning the difficulty; the same five models and rule, 20 seeds, two new populations | Every fix means new features, training everything again and new test users, so all are made at once. What each one changes is therefore unknown, and results are not comparable with `v2.1` |
+| 2026-12-28 | Cutoff rule: a session that ends exactly at the cutoff does not count as ended. The spec, criterion C4 and its test were changed by the owner before the real build and before any training on it | A session that starts at the cutoff may have ended the one before it, so its end is not known at the cutoff |
+| 2026-12-28 | Scoring gap accepted: after the first prediction of `score`, a damaged population file cannot be repaired, and the run cannot be finished. `src.dataset.validate` has to pass on both populations directly before `score` | The gap stops the run and gives no wrong result, and the validator finds an incomplete table. Both fix rounds of the comparison code were used up |
+| 2026-12-29 | `v3` built and scored once. Churn 13.56% of all users, 13.12–13.14% of the predicted ones: both bands met. **R2 missed:** ROC-AUC of XGBoost 0.9311 and 0.9365 on populations 7778 and 8773, band 0.85–0.93 in both. The rule recommends the LSTM on 7778 and XGBoost on 8773, so none is picked. LSTM minus XGBoost on weekly values in PR-AUC: +0.0022 (−0.0089 to +0.0135) and +0.0011 (−0.0095 to +0.0120), not separated. Another model recomputed the results from the saved scores and they agree | The test seeds came from a rule applied to the hash of the frozen models, so nobody chose them. Why R2 was missed was not examined. Details and limits: `docs/model_comparison_v3.md`. The Phase 4 criterion stays not met |
+| 2026-12-29 | **The owner uses `v3` as the project's data version with the missed AUC band recorded and waived.** Every document that names `v3` as the current version says so | Owner's decision after seeing the numbers. A waiver is not a pass. Phase 4, the drift report, the retraining simulation and the 200K run belong to `v2`/`v2.1` and are not repeated |
 
 ---
 
-*Last updated: 2026-12-28*
+*Last updated: 2026-12-29*

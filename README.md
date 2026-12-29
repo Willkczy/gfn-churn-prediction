@@ -36,8 +36,10 @@ The pipeline generates 5 relational tables simulating a cloud gaming streaming s
 | `users` | User profiles with demographic info | 50K | 4 behavioral personas, Taiwan county regions |
 | `session_logs` | Streaming session records | 3.56M | Causal quality→duration impact, noise injection |
 | `game_catalog` | Game metadata | 200 | Popularity power law distribution |
-| `subscription_events` | Plan changes (upgrade/downgrade/cancel) | 38.5K | Temporally-biased toward churn patterns |
-| `payments` | Transaction records | 239.0K | Persona-driven failure/refund rates |
+| `subscription_events` | Plan changes (upgrade/downgrade/cancel) | 37.9K | Temporally-biased toward churn patterns |
+| `payments` | Transaction records | 237.1K | Persona-driven failure/refund rates |
+
+The row counts are those of data version `v3`. It missed its AUC band (XGBoost ROC-AUC 0.9311 and 0.9365 on two new test populations, band 0.85–0.93). The owner waived that on 2026-12-29; a waiver is not a pass. See [docs/model_comparison_v3.md](docs/model_comparison_v3.md).
 
 Data generation supports three scales — `tiny` (2K users) for the CI smoke test, `small` (50K users) for fast development iteration and `full` (200K users, 14.3M sessions) for PySpark practice at realistic scale. Timings and results of the full run are in [docs/full_scale_run.md](docs/full_scale_run.md).
 

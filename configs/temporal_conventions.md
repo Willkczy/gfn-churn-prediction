@@ -91,7 +91,9 @@ Features may only use what is known at the end of week 8.
   are single values for the whole session and cannot be split at the cutoff. Since `v3` the eight quality columns use
   only sessions with `end_time` < cutoff. A session that ends exactly at the cutoff does not count, because a session that
   starts at the cutoff may have ended it. If no session of a week ended before the cutoff, the columns are null. All other
-  features keep a session that ends at the cutoff.
+  features keep a session that ends at the cutoff. In `v3` this leaves out 13,639 sessions, and 99 user-weeks have sessions but
+  none that ended in time. `src.dataset.validate` checks where the columns are null and that the
+  values are in a possible range; it does not calculate them again.
 - *Up to `v2.1` this was a leak:* a session still running at the cutoff counted with what happened after it, 19,267
   sessions of 13,855 users in the standard window. It is small (see "Second review" in `docs/model_comparison.md`).
 - **Refunds count from their own date.** A payment is refunded only if `refund_date` < cutoff (since `v3`). Refunded on
@@ -175,7 +177,8 @@ of all users. The rest comes from casual users with naturally quiet fortnights a
 partial churners whose sparse sessions happen to miss weeks 9–10. The first v2
 generation gave 12.9%; after the one allowed adjustment it is 13.6% (see
 `data_design.md`, "v2 Hardening"). These are v2 rates of all users. v3 keeps the timeline, but has other
-sessions and leaves inactive users out of the splits.
+sessions and leaves inactive users out of the splits: 13.56% of all users churn, and 13.12–13.14% of the predicted
+users in each split. v3 missed its AUC band (XGBoost ROC-AUC 0.9311 and 0.9365 on two new test populations, band 0.85–0.93). The owner waived that on 2026-12-29; a waiver is not a pass.
 
 ---
 

@@ -3,7 +3,7 @@
 > How the synthetic data was generated and why. Read this before feature engineering or modeling — understanding the embedded patterns is essential for interpreting model behavior.
 >
 > The sections up to "Noise & Non-Stationarity" describe what the code generates now, data version **`v3`**. What changed
-> from v2 to v3, who is predicted and which limits stay is in ["v3"](#v3). The sections "v2 Hardening" and "v2.1" are
+> from v2 to v3, who is predicted, the results and which limits stay is in ["v3"](#v3). v3 missed its AUC band (XGBoost ROC-AUC 0.9311 and 0.9365 on two new test populations, band 0.85–0.93). The owner waived that on 2026-12-29; a waiver is not a pass. The sections "v2 Hardening" and "v2.1" are
 > history: their numbers belong to those versions.
 
 ## User Personas (4 types)
@@ -161,7 +161,13 @@ On v2 the model hardly used `has_downgraded`, `tier_changes_count` and `failed_p
 - Peak hours: 19:00–23:59; off-peak: 08:00–18:59
 - Resolution distribution varies by tier (free mostly 720p/1080p, ultimate mostly 1440p/4K)
 
-**Implication for modeling**: Noise means the model can't rely on clean thresholds. Hot weeks affect all users equally, so week-over-week changes during hot weeks are less informative — baseline comparison features help compensate.
+**Implication for modeling**: Noise means the model can't rely on clean thresholds. In a hot week the session count of every user is multiplied by the same factor, but the effect is not equal: counts are rounded, and zero stays zero. Week-over-week changes of the raw values then say less about one user. Two groups of features react differently:
+- The `*_norm` and `*_wow_change` features use values divided by the median of the week, which removes most of the effect.
+- **The `*_vs_baseline` features and `playtime_slope` use raw values, so a hot week stays in them.** In v3, regular users
+  average 1.02 in `session_count_vs_baseline` in weeks 5–7 and 1.84 in week 8, which is hot. A hot week in the baseline works the
+  other way: in the population with seed 7778 (weeks 2 and 4 hot) they average 0.76 in weeks 5, 7 and 8.
+
+A comment in `engagement_decay.py` still says that the effect washes out. It does not.
 
 ## v2 Hardening
 
@@ -287,9 +293,10 @@ Measured on val; details in `notebooks/phase4_xgboost.ipynb`, section 3.
 
 ## v3
 
-`data_version=v3`. The owner approved its spec on 2026-12-28; whether the data is accepted is decided after the build. It removes the known leak and the known generator bugs and predicts
+`data_version=v3`. The owner approved its spec on 2026-12-28 and uses it as the project's data version since 2026-12-29,
+**although it missed its AUC band** ("Results" below). The miss is waived; a waiver is not a pass. It removes the known leak and the known generator bugs and predicts
 churn only for users who still play. The full rules are in `tasks/next-data-version/spec.md`, the acceptance criteria in
-`tasks/next-data-version/acceptance.md`. Results of the v3 build are added here once it exists.
+`tasks/next-data-version/acceptance.md`. The build is in `scratch/v3/` on the owner's Mac, not in git.
 
 **Results of v3 are not comparable with v2 or v2.1**: the sessions and the predicted users are different. All fixes are made
 at once, so nothing here says what one of them changes on its own.
@@ -318,6 +325,42 @@ before 2024-02-26 00:00. Whoever has not played for two weeks has already left w
 - `weekly_features.parquet` keeps all users, and the population medians are taken over all active users.
 - `--split-from` stops when the other dataset has other users. So the retraining simulation (`docs/phase7_retraining.md`)
   cannot be repeated on v3 without a new decision.
+
+### Results
+
+Generator seed 42. The bands were fixed on 2026-12-28, before the build.
+
+| Measure | Result | Band | |
+|---|---|---|---|
+| Churn, all 50,000 users (R1a) | 13.56% (6,779) | 13–18% | met |
+| Churn, predicted users in train / val / test (R1b) | 13.12% / 13.12% / 13.14% | 12–18% | met |
+| ROC-AUC of XGBoost, mean of 20 seeds, on populations 7778 / 8773 (R2) | 0.9311 / 0.9365 | 0.85–0.93 in both | **missed, waived** |
+
+No parameter was adjusted and no other seed was tried. Why R2 was missed was not examined. The test split of v3 was never scored.
+The model comparison is in `docs/model_comparison_v3.md`.
+
+| Rows | v2 / v2.1 | v3 |
+|---|---|---|
+| `users` | 50,000 | 50,000 |
+| `session_logs` | 3,560,610 | 3,558,601 |
+| `subscription_events` | 38,538 | 37,946 |
+| `payments` | 239,048 | 237,149 |
+| Users in train / val / test | 35K / 7.5K / 7.5K | 34,009 / 7,287 / 7,290 |
+
+- 48,586 users are predicted. 1,414 drop out, 402 of them churners.
+- Churn of the predicted users by persona: about_to_churn 74.2%, casual 7.3%, regular 0.1%, hardcore 0%.
+- 48.8% of the 3,711 paying about_to_churn users have a third monthly payment. 5,529 payments are refunded.
+
+### What the checks do not cover
+
+- **`src.dataset.validate` does not calculate the eight quality columns again.** It checks where they are null and that the values
+  are in a possible range (ratios within 0–1, the others not negative). So it also passes on a build whose values come from the
+  wrong sessions. `tests/test_v3_build.py` computes the values again from the raw sessions; run it with
+  `GFN_DATA_DIR`.
+- **A damaged population cannot be repaired once scoring has started** (gap accepted by the owner, 2026-12-28).
+  `src.models.comparison score` writes down the data of both populations before the first prediction and later refuses
+  anything else. If a weekly table is incomplete, one population can be scored and the other one never. No wrong
+  result comes out of it, the run stops. So run `src.dataset.validate` on every population directly before `score`.
 
 ### Known limits, left as they are
 
