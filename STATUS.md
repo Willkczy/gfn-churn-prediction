@@ -7,7 +7,7 @@
 
 ## Now
 - **Milestone "next data version" (`v3`) is in steps 4 and 5** (the data part is reviewed, fixed and rechecked, and waits for the two questions below; the
-  comparison code is reviewed and in fix round 1), on branch `feature/next-data-version`. The owner
+  comparison code is reviewed and in fix round 2, the last one), on branch `feature/next-data-version`. The owner
   approved `tasks/next-data-version/spec.md` and `acceptance.md` on 2026-12-28. Nothing is built or trained yet. Decisions,
   worker models and running workers are in its `log.md`.
 - Everything through PR #16 is merged to `develop`. No tag since Phase 1; `main` still holds
