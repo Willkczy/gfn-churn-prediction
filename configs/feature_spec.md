@@ -2,7 +2,8 @@
 
 > Features computed at **weekly granularity** over the 4-week observation window (week 5–8).
 > Baseline period: week 1–4. Prediction window: week 9–10 (zero sessions → churn = 1).
-> Describes data version `v3`; what was different before is marked.
+> Describes data version `v3`; what was different before is marked. `v3` missed its AUC band (XGBoost ROC-AUC 0.9311 and 0.9365 on two new test populations, band 0.85–0.93). The owner waived that on 2026-12-29; a waiver is not a pass
+> (`data_design.md`, "v3").
 >
 > **Prediction cutoff:** all durations stop at 2024-02-26 00:00. A session still running then counts in
 > week 8 with its minutes up to the cutoff only (`temporal_conventions.md` §2). This concerns
@@ -45,6 +46,9 @@ at the cutoff they are not known yet. A session that ends exactly at the cutoff 
 at the cutoff may have ended it. A week with sessions, none of which ended before the cutoff, is **null** in these eight columns,
 like a week without sessions. All other sections keep these sessions, with their minutes before the cutoff.
 
+`src.dataset.validate` checks where these columns are null, not their values. The values are checked against the raw sessions by
+`tests/test_v3_build.py`.
+
 - [x] `avg_latency` — mean latency across sessions
 - [x] `avg_fps` — mean frame rate
 - [x] `frame_drop_rate` — AVG(total_frame_drops) per session (simplified)
@@ -76,7 +80,8 @@ not in `refund_count`. The columns cover payments *made* in the observation wind
 
 - [x] `current_tier_numeric` — free=0, priority=1, ultimate=2. The tier at the start of the 12 weeks, despite the name
 - [x] `days_since_signup` — account age
-- [x] `tier_changes_count` — number of subscription events in the observation window, renewals included
+- [x] `tier_changes_count` — number of subscription events in the observation window, renewals included, although the name says
+  changes
 - [x] `has_downgraded` — binary: ever downgraded
 - [x] `total_spend_last_4w` — total payment amount in observation window
 - [x] `payment_count_last_4w` — number of payments
@@ -109,10 +114,12 @@ a real value (0 ms latency, 0 fps).
 Stratified by `churn` label, seed=42, 70/15/15 split. Same `user_id` partition
 across both formats (a user in xgboost_train is also in lstm_train).
 
-- `data/processed/xgboost_{train,val,test}.parquet` — flat. Up to `v2.1`: 35K / 7.5K / 7.5K rows, all users
+- `data/processed/xgboost_{train,val,test}.parquet` — flat. Up to `v2.1`: 35K / 7.5K / 7.5K rows, all users. `v3`: 34,009 / 7,287 / 7,290 rows,
+  the predicted users
 - `data/processed/lstm_{train,val,test}.npz` — arrays: `X`, `y`, `user_ids`, `feature_names`
 
-The churn rate is the same in each split (stratification preserved). Up to `v2.1` it is ~13.6%, for all users.
+The churn rate is the same in each split (stratification preserved). Up to `v2.1` it is ~13.6%, for all users. In `v3` it is
+13.12% in train and val and 13.14% in test, for the predicted users.
 
 ## Design Decisions
 - `wow_change` features: week 1 = null (no prior week to compare)
