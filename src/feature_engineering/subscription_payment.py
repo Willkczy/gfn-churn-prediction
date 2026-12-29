@@ -10,6 +10,9 @@ Produces 10 user-level features (broadcast to every obs-window week):
 `days_since_last_payment` and `payment_frequency_change` stay null for users
 with zero payments — that null itself is a meaningful churn signal.
 
+A payment counts as refunded only if the refund happened before the prediction cutoff. Until then it
+is a successful payment, whatever `status` says in the raw data.
+
 The `_last_4w` columns cover the whole observation window, which is 4 weeks by default. The
 names do not change with other window lengths.
 """
@@ -27,6 +30,12 @@ def compute_payment_features(
     payments: DataFrame,
     windows: Windows = DEFAULT_WINDOWS,
 ) -> DataFrame:
+    if "refund_date" not in payments.columns:
+        raise ValueError(
+            "payments has no column refund_date, so refunds after the prediction cutoff cannot be "
+            "told from earlier ones. The raw data was generated before data version v3."
+        )
+
     # --- 6a. User-level static features ---
     user_static = (
         users.select("user_id", "subscription_tier", "signup_date")
@@ -60,20 +69,24 @@ def compute_payment_features(
         (F.col("payment_date") >= F.lit(windows.obs_start))
         & (F.col("payment_date") < F.lit(windows.obs_end))
     )
+    is_refunded = (F.col("status") == "refunded") & F.coalesce(
+        F.col("refund_date") < F.lit(windows.obs_end), F.lit(False)
+    )
+    is_paid = F.col("status").isin("success", "refunded") & ~is_refunded
     payment_agg = obs_payments.groupBy("user_id").agg(
         F.sum(
-            F.when(F.col("status") == "success", F.col("amount_usd")).otherwise(0)
+            F.when(is_paid, F.col("amount_usd")).otherwise(0)
         ).alias("total_spend_last_4w"),
         F.count("payment_id").alias("payment_count_last_4w"),
         F.sum(F.when(F.col("status") == "failed", 1).otherwise(0)).alias(
             "failed_payment_count"
         ),
-        F.sum(F.when(F.col("status") == "refunded", 1).otherwise(0)).alias(
+        F.sum(F.when(is_refunded, 1).otherwise(0)).alias(
             "refund_count"
         ),
         F.datediff(
             F.lit(windows.obs_end),
-            F.max(F.when(F.col("status") == "success", F.col("payment_date"))),
+            F.max(F.when(is_paid, F.col("payment_date"))),
         ).alias("days_since_last_payment"),
     )
 

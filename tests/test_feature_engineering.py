@@ -89,7 +89,7 @@ def weekly():
         payments=spark.createDataFrame(
             [],
             "payment_id string, user_id string, payment_date date, amount_usd double, "
-            "status string",
+            "status string, refund_date date",
         ),
     )
     rows = [r.asDict() for r in features.orderBy("user_id", "week_num").collect()]
