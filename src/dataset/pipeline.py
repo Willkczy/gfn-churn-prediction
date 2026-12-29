@@ -13,9 +13,13 @@ Run (the directories default to the repo's data/raw and data/processed):
   uv run python -m src.dataset.pipeline [--raw-dir DIR] [--processed-dir DIR]
       [--obs-start-week N ...] [--split-from DIR]
 
+Only users with a session in the last two weeks before the cutoff are in the splits (since v3,
+configs/data_design.md). weekly_features.parquet keeps everybody.
+
 The window options must be the ones weekly_features.parquet was built with. `--split-from` keeps
 every user in the split they have in another dataset, so that models trained on either dataset
-can be compared on users neither has seen (docs/phase7_retraining.md).
+can be compared on users neither has seen (docs/phase7_retraining.md). It stops if that dataset has
+other users than the predicted ones, as datasets of another window or from before v3 do.
 """
 
 import argparse
@@ -29,7 +33,8 @@ from src.paths import PROCESSED_DIR, RAW_DIR
 from src.windows import DEFAULT_WINDOWS, Windows, add_window_arguments, windows_from
 
 from .aggregation import aggregate_xgboost, reshape_lstm
-from .labels import compute_churn_labels, prediction_days_without_sessions
+from .config import ACTIVE_DAYS
+from .labels import compute_churn_labels, predicted_users, prediction_days_without_sessions
 from .split import stratified_split
 
 
@@ -86,6 +91,17 @@ def run(
         f"({int(labels['churn'].sum()):,} / {len(labels):,})"
     )
 
+    is_predicted = labels["user_id"].isin(predicted_users(sessions, windows))
+    dropped = labels[~is_predicted]
+    print(
+        f"Not predicted, no session in the last {ACTIVE_DAYS} days before {windows.obs_end}: "
+        f"{len(dropped):,} users, {int(dropped['churn'].sum()):,} of them churners"
+    )
+    labels = labels[is_predicted].reset_index(drop=True)
+    if labels.empty:
+        raise ValueError(f"No user has a session in the last {ACTIVE_DAYS} days ({windows})")
+    weekly_features = weekly_features[weekly_features["user_id"].isin(labels["user_id"])]
+
     xgb_df = aggregate_xgboost(weekly_features, labels, windows.obs_weeks)
     X_lstm, y_lstm, user_ids, feature_names = reshape_lstm(
         weekly_features, labels, windows.obs_weeks
@@ -97,7 +113,9 @@ def run(
     else:
         splits = load_split_ids(split_from)
         if set(np.concatenate(list(splits.values()))) != set(user_ids):
-            raise ValueError(f"{split_from} does not hold the same users")
+            raise ValueError(
+                f"{split_from} does not hold the same users as the {len(user_ids):,} predicted here"
+            )
     for name, ids in splits.items():
         cn = int(labels.set_index("user_id").loc[ids, "churn"].sum())
         print(f"  {name:<5} {len(ids):>6,} users  churn={cn:>5,} ({cn/len(ids):.1%})")
