@@ -46,8 +46,8 @@ at the cutoff they are not known yet. A session that ends exactly at the cutoff 
 at the cutoff may have ended it. A week with sessions, none of which ended before the cutoff, is **null** in these eight columns,
 like a week without sessions. All other sections keep these sessions, with their minutes before the cutoff.
 
-`src.dataset.validate` checks where these columns are null, not their values. The values are checked against the raw sessions by
-`tests/test_v3_build.py`.
+`src.dataset.validate` checks where these columns are null and that the values are in a possible range (ratios within 0–1, the
+others not negative). It does not calculate them again; `tests/test_v3_build.py` does, from the raw sessions.
 
 - [x] `avg_latency` — mean latency across sessions
 - [x] `avg_fps` — mean frame rate
@@ -118,7 +118,7 @@ across both formats (a user in xgboost_train is also in lstm_train).
   the predicted users
 - `data/processed/lstm_{train,val,test}.npz` — arrays: `X`, `y`, `user_ids`, `feature_names`
 
-The churn rate is the same in each split (stratification preserved). Up to `v2.1` it is ~13.6%, for all users. In `v3` it is
+The churn rate is almost the same in each split (stratified; only rounding to whole users differs). Up to `v2.1` it is ~13.6%, for all users. In `v3` it is
 13.12% in train and val and 13.14% in test, for the predicted users.
 
 ## Design Decisions

@@ -92,7 +92,8 @@ Features may only use what is known at the end of week 8.
   only sessions with `end_time` < cutoff. A session that ends exactly at the cutoff does not count, because a session that
   starts at the cutoff may have ended it. If no session of a week ended before the cutoff, the columns are null. All other
   features keep a session that ends at the cutoff. In `v3` this leaves out 13,639 sessions, and 99 user-weeks have sessions but
-  none that ended in time. `src.dataset.validate` checks where the columns are null, not their values.
+  none that ended in time. `src.dataset.validate` checks where the columns are null and that the
+  values are in a possible range; it does not calculate them again.
 - *Up to `v2.1` this was a leak:* a session still running at the cutoff counted with what happened after it, 19,267
   sessions of 13,855 users in the standard window. It is small (see "Second review" in `docs/model_comparison.md`).
 - **Refunds count from their own date.** A payment is refunded only if `refund_date` < cutoff (since `v3`). Refunded on

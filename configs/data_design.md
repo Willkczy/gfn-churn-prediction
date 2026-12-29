@@ -161,7 +161,7 @@ On v2 the model hardly used `has_downgraded`, `tier_changes_count` and `failed_p
 - Peak hours: 19:00–23:59; off-peak: 08:00–18:59
 - Resolution distribution varies by tier (free mostly 720p/1080p, ultimate mostly 1440p/4K)
 
-**Implication for modeling**: Noise means the model can't rely on clean thresholds. Hot weeks affect all users equally, so week-over-week changes of the raw values say less about one user. Two groups of features react differently:
+**Implication for modeling**: Noise means the model can't rely on clean thresholds. In a hot week the session count of every user is multiplied by the same factor, but the effect is not equal: counts are rounded, and zero stays zero. Week-over-week changes of the raw values then say less about one user. Two groups of features react differently:
 - The `*_norm` and `*_wow_change` features use values divided by the median of the week, which removes most of the effect.
 - **The `*_vs_baseline` features and `playtime_slope` use raw values, so a hot week stays in them.** In v3, regular users
   average 1.02 in `session_count_vs_baseline` in weeks 5–7 and 1.84 in week 8, which is hot. A hot week in the baseline works the
@@ -353,8 +353,9 @@ The model comparison is in `docs/model_comparison_v3.md`.
 
 ### What the checks do not cover
 
-- **`src.dataset.validate` checks where the eight quality columns are null, not their values.** It also passes on a build whose
-  values come from the wrong sessions. `tests/test_v3_build.py` computes the values again from the raw sessions; run it with
+- **`src.dataset.validate` does not calculate the eight quality columns again.** It checks where they are null and that the values
+  are in a possible range (ratios within 0–1, the others not negative). So it also passes on a build whose values come from the
+  wrong sessions. `tests/test_v3_build.py` computes the values again from the raw sessions; run it with
   `GFN_DATA_DIR`.
 - **A damaged population cannot be repaired once scoring has started** (gap accepted by the owner, 2026-12-28).
   `src.models.comparison score` writes down the data of both populations before the first prediction and later refuses
