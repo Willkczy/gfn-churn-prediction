@@ -1,5 +1,6 @@
 import numpy as np
 import pandas as pd
+import pyarrow as pa
 
 # --- Subscription pricing ---
 TIER_MONTHLY_PRICE = {
@@ -68,13 +69,15 @@ def _assign_status(rng: np.random.Generator, failed_prob: float, refund_prob: fl
 def _draw_refund_dates(payments: pd.DataFrame, seed: int) -> pd.Series:
     """The day of the refund for every refunded payment, null for all others.
 
-    It can be later than the last day of the data.
+    It can be later than the last day of the data. The type is fixed, because Arrow cannot tell it
+    from the values if nothing was refunded: the column would have the type `null` in the file.
     """
     rng = np.random.default_rng([seed, _REFUND_DATE_STREAM])
     first, last = REFUND_DAYS
     days = pd.to_timedelta(rng.integers(first, last + 1, size=len(payments)), unit="D")
     dates = (pd.to_datetime(payments["payment_date"]) + days).dt.date
-    return dates.where(payments["status"] == "refunded", None)
+    dates = dates.where(payments["status"] == "refunded", None)
+    return dates.astype(pd.ArrowDtype(pa.date32()))
 
 
 def generate_payments(

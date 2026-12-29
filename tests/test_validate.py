@@ -8,8 +8,11 @@ import dataclasses
 
 import numpy as np
 import pandas as pd
+import pyarrow as pa
+import pyarrow.parquet as pq
 import pytest
 
+from src.data_generation.generate_payments import generate_payments
 from src.dataset.aggregation import (
     LAST_COLS,
     MEAN_COLS,
@@ -370,6 +373,23 @@ def test_an_undated_payment_is_reported(data):
     _set_payment("success", "refund_date", pd.Timestamp("2024-02-22"))(data)
     _set_payment("success", "payment_date", pd.NaT)(data)
     assert "without payment_date" in run_checks(data)["raw_refund_dates_match_status"]
+
+
+@pytest.mark.parametrize("n_users, any_refund", [(1, False), (300, True)])
+def test_refund_date_has_the_type_of_payment_date(data, tmp_path, n_users, any_refund):
+    """Also if nobody got a refund. From the generator through the file to the check."""
+    users = pd.DataFrame({
+        "user_id": [f"u{i}" for i in range(n_users)], "subscription_tier": "priority",
+        "persona": "regular",
+    })
+    payments = generate_payments(users, seed=7)
+    assert (payments["status"] == "refunded").any() == any_refund
+
+    payments.to_parquet(tmp_path / "payments.parquet", index=False)
+    schema = pq.read_schema(tmp_path / "payments.parquet")
+    assert schema.field("refund_date").type == schema.field("payment_date").type == pa.date32()
+    read = dataclasses.replace(data, payments=pd.read_parquet(tmp_path / "payments.parquet"))
+    assert "raw_refund_dates_match_status" not in run_checks(read)
 
 
 @pytest.mark.parametrize(
