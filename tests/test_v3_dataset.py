@@ -20,8 +20,10 @@ from src.paths import REPO_ROOT
 from tests.test_v3_rules import (
     CUTOFF,
     DATA_START,
+    INCOMPLETE_BUILDS,
     SEED,
     SPLITS,
+    collect_with_build,
     predicted_users,
     split_problems,
     split_users,
@@ -199,3 +201,13 @@ def test_gfn_data_dir_replaces_only_the_data_folder(tmp_path):
     assert _paths(tmp_path) == default | {
         "RAW_DIR": str(tmp_path / "raw"), "PROCESSED_DIR": str(tmp_path / "processed"),
     }
+
+
+@pytest.mark.parametrize("case", INCOMPLETE_BUILDS)
+def test_the_build_tests_do_not_skip_a_named_build(tmp_path, case):
+    folder = tmp_path / "v3_tpyo"
+    done = collect_with_build("tests/test_v3_build.py", folder, INCOMPLETE_BUILDS[case])
+    assert done.returncode != 0
+    assert f"GFN_DATA_DIR={folder}: no complete build" in done.stdout
+    if case == "one table missing":  # with that table the same folder is accepted
+        assert collect_with_build("tests/test_v3_build.py", folder, "").returncode == 0

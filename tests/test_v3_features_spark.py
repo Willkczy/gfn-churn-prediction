@@ -2,7 +2,8 @@
 
 C3 builds the features, changes what nobody can know at the cutoff, builds them again and compares
 bit for bit. One test per kind of change, so that a failure says what leaks. It runs on a generated
-population (seed 7) and on a sample of the build in `RAW_DIR` of src/paths.py, if there is one.
+population (seed 7) and on a sample of the build in `RAW_DIR` of src/paths.py, if there is one. If
+`GFN_DATA_DIR` names a build that is not complete, that is an error.
 
 Skipped where pyspark is not installed, like tests/test_feature_engineering.py.
 """
@@ -34,13 +35,18 @@ from src.paths import RAW_DIR, REPO_ROOT  # noqa: E402
 from src.windows import DEFAULT_WINDOWS, Windows  # noqa: E402
 from tests.test_v3_rules import (  # noqa: E402
     CUTOFF,
+    INCOMPLETE_BUILDS,
     QUALITY,
+    RAW_TABLES,
     SEED,
+    collect_with_build,
     make_users,
+    missing_build_files,
     quality_differences,
 )
 
-TABLES = ("users", "session_logs", "game_catalog", "subscription_events", "payments")
+missing_build_files()  # stops here if GFN_DATA_DIR names an incomplete build
+
 N_PLAYERS = 600
 N_PARALLEL = 4  # feature builds at the same time; each one runs in a single thread
 MIN_RUNNING, MIN_LATE_REFUNDS = 100, 20  # from C3
@@ -94,7 +100,7 @@ def _features(spark, folder, tables, windows=DEFAULT_WINDOWS) -> list[dict]:
     """Rows of the weekly features, ordered by user and week."""
     folder.mkdir(parents=True)
     frames = []
-    for name in TABLES:
+    for name in RAW_TABLES:
         _write(tables[name], folder / f"{name}.parquet")
         frames.append(spark.read.parquet(str(folder / f"{name}.parquet")))
     rows = [r.asDict() for r in build_weekly_features(spark, *frames, windows).collect()]
@@ -154,10 +160,10 @@ def _generated():
 
 
 def _from_build():
-    missing = [t for t in TABLES if not (RAW_DIR / f"{t}.parquet").exists()]
+    missing = [t for t in RAW_TABLES if not (RAW_DIR / f"{t}.parquet").exists()]
     if missing:
         pytest.skip(f"no build: {RAW_DIR / missing[0]}.parquet is missing")
-    tables = {t: pd.read_parquet(RAW_DIR / f"{t}.parquet") for t in TABLES if t != "session_logs"}
+    tables = {t: pd.read_parquet(RAW_DIR / f"{t}.parquet") for t in RAW_TABLES if t != "session_logs"}
     tables["payments"] = _with_refund_date(tables["payments"])
     ids = _sample(tables)
     tables["session_logs"] = pd.read_parquet(
@@ -506,7 +512,7 @@ def test_payments_without_refund_date_are_refused(tmp_path):
     """In a process of its own, because the pipeline stops the Spark session it uses."""
     tables = _hand_tables()
     tables["payments"] = tables["payments"].drop(columns="refund_date")
-    for name in TABLES:
+    for name in RAW_TABLES:
         _write(tables[name], tmp_path / f"{name}.parquet")
     output = tmp_path / "weekly_features.parquet"
     conf = "--conf spark.sql.shuffle.partitions=1 --conf spark.ui.enabled=false pyspark-shell"
@@ -523,3 +529,13 @@ def test_payments_without_refund_date_are_refused(tmp_path):
     assert [line for line in printed.splitlines()
             if "refund_date" in line and not line.startswith(" ")]
     assert "UNRESOLVED_COLUMN" not in printed
+
+
+@pytest.mark.parametrize("case", INCOMPLETE_BUILDS)
+def test_the_spark_tests_do_not_skip_a_named_build(tmp_path, case):
+    folder = tmp_path / "v3_tpyo"
+    done = collect_with_build("tests/test_v3_features_spark.py", folder, INCOMPLETE_BUILDS[case])
+    assert done.returncode != 0
+    assert f"GFN_DATA_DIR={folder}: no complete build" in done.stdout
+    if case == "one table missing":  # with that table the same folder is accepted
+        assert collect_with_build("tests/test_v3_features_spark.py", folder, "").returncode == 0

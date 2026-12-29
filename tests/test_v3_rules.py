@@ -11,6 +11,9 @@ A comparison with a missing value is always false, so a check that looks for wha
 it as correct. Where a criterion needs the value, the check asks for it.
 """
 
+import os
+import subprocess
+import sys
 from functools import cache
 
 import numpy as np
@@ -72,6 +75,60 @@ def session_population() -> tuple[pd.DataFrame, pd.DataFrame]:
 
     users = make_users(hardcore=100, regular=200, casual=900, about_to_churn=300)
     return users, generate_session_logs(users, generate_game_catalog(seed=SEED), seed=SEED)
+
+
+# ---------------------------------------------------------------------------
+# A whole build
+# ---------------------------------------------------------------------------
+
+RAW_TABLES = ("users", "session_logs", "game_catalog", "subscription_events", "payments")
+
+
+def missing_build_files() -> list[str]:
+    """Files that the build of src/paths.py should have and has not.
+
+    Without GFN_DATA_DIR that is a reason to skip, e.g. in CI, where data is never generated. With it,
+    it is an error: whoever names a build wants it checked, and a mistyped folder must not look like
+    a passed run. tests/test_data_invariants.py does the same.
+    """
+    from src.paths import PROCESSED_DIR, RAW_DIR
+
+    files = [*(RAW_DIR / f"{t}.parquet" for t in RAW_TABLES),
+             PROCESSED_DIR / "weekly_features.parquet",
+             *(PROCESSED_DIR / f"xgboost_{s}.parquet" for s in SPLITS),
+             *(PROCESSED_DIR / f"lstm_{s}.npz" for s in SPLITS)]
+    missing = [str(f) for f in files if not f.exists()]
+    named = os.environ.get("GFN_DATA_DIR")
+    if named and missing:
+        raise FileNotFoundError(
+            f"GFN_DATA_DIR={named}: no complete build, {len(missing)} of {len(files)} files are "
+            f"missing, first {missing[0]}"
+        )
+    return missing
+
+
+INCOMPLETE_BUILDS = {"mistyped folder": None, "one table missing": "game_catalog"}
+
+
+def collect_with_build(test_file: str, folder, without: str | None) -> subprocess.CompletedProcess:
+    """Collect a test file in a new process with GFN_DATA_DIR=folder, without running its tests.
+
+    The folder gets an empty file for everything a build has, except the table `without`. If that is
+    None, the folder does not even exist.
+    """
+    from src.paths import REPO_ROOT
+
+    if without is not None:
+        names = [f"raw/{t}.parquet" for t in RAW_TABLES if t != without]
+        names += ["processed/weekly_features.parquet"]
+        names += [f"processed/{n}" for s in SPLITS for n in (f"xgboost_{s}.parquet", f"lstm_{s}.npz")]
+        for name in names:
+            (folder / name).parent.mkdir(parents=True, exist_ok=True)
+            (folder / name).touch()
+    return subprocess.run(
+        [sys.executable, "-m", "pytest", "--collect-only", "-q", "-p", "no:cacheprovider", test_file],
+        cwd=REPO_ROOT, env=os.environ | {"GFN_DATA_DIR": str(folder)}, capture_output=True, text=True,
+    )
 
 
 # ---------------------------------------------------------------------------
