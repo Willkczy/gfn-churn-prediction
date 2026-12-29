@@ -36,6 +36,9 @@ owner ⇄ main session (coordinator)
 
 Skip steps that do not apply: a change without training ends after step 5 and the PR.
 
+After steps 5, 6 and 8 and after the merge the coordinator removes the worktrees that are done (`coordinator.md`, "Remove
+finished worktrees"). Nothing else does.
+
 **The loop repairs correctness, never metrics.** There is no "until the AUC is high enough". A missed criterion is recorded
 as missed.
 
@@ -60,3 +63,4 @@ reviewer confirms nothing in several milestones, drop it.
 - `implementer.md`, `reviewer.md` — task templates for workers
 - `../tasks/_template/` — spec, acceptance criteria and log of one milestone
 - `../.worktreeinclude`, `../orca.yaml` — what a new worktree gets
+- `../src/tools/worktrees.py` — lists worktrees and removes the finished ones without losing results
