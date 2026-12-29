@@ -28,7 +28,7 @@ from src.paths import REPO_ROOT
 
 from .comparison_config import COMPARISON_SEEDS
 from .comparison_config import PREFIX as OLD_PREFIX
-from .config import DATA_VERSION, MODELS_DIR, PROCESSED_DIR, XGB_PARAMS
+from .config import MODELS_DIR, PROCESSED_DIR, XGB_PARAMS
 from .data_loaders import load_xgb_split
 from .evaluate import compute_metrics, find_best_threshold
 from .tracking import log_run
@@ -36,6 +36,7 @@ from .xgboost_model import predict_proba, train_xgboost
 
 NAME = "retraining_v2_1"  # files: models/<NAME>_*
 FROZEN = REPO_ROOT / "docs" / "model_comparison_frozen.json"
+DATA_VERSION = "v2.1-feature-fix"
 DATA_ACCEPTANCE = "AUC band missed on v2 (XGBoost v2 test 0.9400, band 0.85-0.93), waived"
 TRAINED_ON = {"old": "weeks 5-8, labels 9-10", "new": "weeks 7-10, labels 11-12"}
 SCORED_ON = "weeks 7-10, labels 11-12"
