@@ -6,13 +6,13 @@ This is the one real build. Its results are measured once and never repaired: **
 
 **Build** into `scratch/v3/` of your worktree (`raw/` and `processed/`), one step after the other, each with its log in `scratch/v3/logs/`:
 ```bash
-uv run python -m src.data_generation.run_all --scale full --seed 42 --output-dir scratch/v3/raw
+uv run python -m src.data_generation.run_all --scale small --seed 42 --output-dir scratch/v3/raw
 # Spark, with the settings below
 python -m src.feature_engineering.pipeline --input-dir scratch/v3/raw --output-path scratch/v3/processed/weekly_features.parquet
 uv run python -m src.dataset.pipeline --raw-dir scratch/v3/raw --processed-dir scratch/v3/processed
 uv run python -m src.dataset.validate --raw-dir scratch/v3/raw --processed-dir scratch/v3/processed
 ```
-Check with `--help` that `--scale full` gives 50,000 users with the default seed handling; if not, ask. For Spark use the `uv run --no-project …` prefix of the Spark command in `AGENTS.md`, with
+`--scale small` gives 50,000 users (corrected on 2026-12-28 after a question of the worker, before anything was built). For Spark use the `uv run --no-project …` prefix of the Spark command in `AGENTS.md`, with
 `JAVA_HOME=/opt/homebrew/opt/openjdk@11 PYSPARK_SUBMIT_ARGS="--driver-memory 4g pyspark-shell" SPARK_LOCAL_IP=127.0.0.1`.
 
 When the build is complete, write the SHA-256 of all its files to `scratch/v3/checksums.txt` and make `raw/` and `processed/` read-only.
