@@ -10,7 +10,7 @@ this order:
 `train` uses train and val of `data/processed/` and writes the models under `models/` plus
 `docs/model_comparison_frozen.json`: every choice made on val and a SHA-256 of every model file.
 That file is committed before `score` runs. `score` refuses models that no longer match it and
-runs only once. The test split files of the training data are never opened.
+runs only once. A run that was interrupted can simply be started again. The test split files of the training data are never opened.
 
 Without `--comparison` this is the comparison on v2.1. That run is done and its frozen choices are in git,
 so `train` refuses to run again. To repeat it, give all three commands the same `--output-dir DIR`:
@@ -28,8 +28,13 @@ BUILD has `raw/` and `processed/`, HOLDOUT has `seed_A/raw`, `seed_A/processed` 
 from __future__ import annotations
 
 import argparse
+import fcntl
 import hashlib
 import json
+import os
+import shutil
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -259,6 +264,49 @@ def require_training_data(processed_dir: Path, labels: pd.Series, frozen: dict) 
         raise ValueError(f"{processed_dir} is not the data that the frozen models were trained on")
 
 
+# ---------------------------------------------------------------------------
+# One run at a time, and all of its files or none
+# ---------------------------------------------------------------------------
+
+@contextmanager
+def only_run_in(models_dir: Path) -> Iterator[None]:
+    """Refuse a second run in the same folder. The system ends the lock with the process, so nothing
+    is left after a crash."""
+    folder = os.open(models_dir, os.O_RDONLY)
+    try:
+        try:
+            fcntl.flock(folder, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise RuntimeError(f"Another run is training or scoring in {models_dir}") from None
+        yield
+    finally:
+        os.close(folder)
+
+
+def unfinished_folder(models_dir: Path, step: str, setup: Comparison) -> Path:
+    """Exists only while the files of `step` are saved. If it is still there later, that was
+    interrupted, and the step may run again and replace what it had saved."""
+    return models_dir / f".{setup.prefix}_{step}_unfinished"
+
+
+def start_saving(unfinished: Path) -> None:
+    unfinished.mkdir(exist_ok=True)
+    for path in unfinished.iterdir():
+        path.unlink()
+
+
+def finish_saving(unfinished: Path, elsewhere: dict[str, Path] | None = None) -> None:
+    """Move all files to the folder above, or to the path in `elsewhere`."""
+    for path in sorted(unfinished.iterdir()):
+        shutil.move(path, (elsewhere or {}).get(path.name, unfinished.parent / path.name))
+    unfinished.rmdir()
+
+
+def require_finished(models_dir: Path, step: str, setup: Comparison) -> None:
+    if unfinished_folder(models_dir, step, setup).exists():
+        raise RuntimeError(f"`{step}` was interrupted while saving in {models_dir}. Run it again")
+
+
 def _sha256(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
@@ -333,10 +381,23 @@ def train(
     """Train everything on train/val, then save the models and all choices made on val."""
     frozen_path = frozen_path or setup.frozen_path
     seeds = seeds or setup.seeds
-    existing = sorted(p.name for p in models_dir.glob(f"{setup.prefix}_*"))
-    if existing or frozen_path.exists():
-        raise FileExistsError(f"Already trained: {existing or frozen_path}")
+    unfinished = unfinished_folder(models_dir, "train", setup)
 
+    def refuse_if_done() -> None:
+        existing = sorted(p.name for p in models_dir.glob(f"{setup.prefix}_*"))
+        if (existing or frozen_path.exists()) and not unfinished.exists():
+            raise FileExistsError(f"Already trained: {existing or frozen_path}")
+
+    refuse_if_done()  # before the folder is created
+    models_dir.mkdir(parents=True, exist_ok=True)
+    with only_run_in(models_dir):
+        refuse_if_done()  # another run may have finished in between
+        return _train(processed_dir, frozen_path, seeds, setup, unfinished)
+
+
+def _train(
+    processed_dir: Path, frozen_path: Path, seeds: tuple[int, ...], setup: Comparison, unfinished: Path
+) -> dict:
     train_set, scaler = load_inputs(processed_dir, ("train",))
     val_set, _ = load_inputs(processed_dir, ("val",), scaler)
     counts = weekly_counts(processed_dir)
@@ -352,15 +413,6 @@ def train(
         weights[seed], _, _ = search_weight(y_val, first, second)
         fit_info["ensemble", seed] = {"w": weights[seed]}
     scores = predict_all(models, weights, val_set)
-
-    models_dir.mkdir(parents=True, exist_ok=True)
-    joblib.dump(scaler, scaler_path(models_dir, setup))
-    files = {}
-    for (name, seed), model in models.items():
-        path = model_path(models_dir, name, seed, setup)
-        _save_model(model, name, path)
-        files[path.name] = _sha256(path)
-    files[scaler_path(models_dir, setup).name] = _sha256(scaler_path(models_dir, setup))
 
     frozen = {
         "data_version": setup.data_version,
@@ -380,10 +432,15 @@ def train(
             }
             for name in MODELS
         },
-        "sha256": files,
     }
-    _save_scores(predictions_path(models_dir, "val", setup), val_set.labels, scores)
-    frozen_path.write_text(json.dumps(frozen, indent=2) + "\n")
+    start_saving(unfinished)
+    joblib.dump(scaler, scaler_path(unfinished, setup))
+    for (name, seed), model in models.items():
+        _save_model(model, name, model_path(unfinished, name, seed, setup))
+    frozen["sha256"] = {path.name: _sha256(path) for path in sorted(unfinished.iterdir())}
+    _save_scores(predictions_path(unfinished, "val", setup), val_set.labels, scores)
+    (unfinished / frozen_path.name).write_text(json.dumps(frozen, indent=2) + "\n")
+    finish_saving(unfinished, {frozen_path.name: frozen_path})
     return frozen
 
 
@@ -453,14 +510,23 @@ def score(
 ) -> None:
     """Score all users of every new population with the frozen models and save the scores."""
     holdout_seeds = check_holdout_seeds(holdout_seeds, setup)
-    frozen = load_frozen(frozen_path or setup.frozen_path, models_dir, setup)
+    with only_run_in(models_dir):
+        require_finished(models_dir, "train", setup)
+        frozen = load_frozen(frozen_path or setup.frozen_path, models_dir, setup)
+        _score(holdout_dir, models_dir, frozen, holdout_seeds, setup)
+
+
+def _score(
+    holdout_dir: Path, models_dir: Path, frozen: dict, holdout_seeds: tuple[int, ...], setup: Comparison
+) -> None:
     # Any population, not only the given ones: nobody gets a second try with other users.
     val = predictions_path(models_dir, "val", setup)
-    done = sorted(
-        p.name for p in models_dir.glob(predictions_path(models_dir, "*", setup).name) if p != val
-    )
-    if done:
-        raise FileExistsError(f"Already scored: {done}. The new test data is scored once")
+    done = {p for p in models_dir.glob(predictions_path(models_dir, "*", setup).name) if p != val}
+    unfinished = unfinished_folder(models_dir, "score", setup)
+    # After an interruption the same populations may be scored again: the scores are the same.
+    again = {predictions_path(models_dir, s, setup) for s in holdout_seeds}
+    if done and not (unfinished.exists() and done <= again):
+        raise FileExistsError(f"Already scored: {sorted(p.name for p in done)}. The new test data is scored once")
 
     scaler = joblib.load(scaler_path(models_dir, setup))
     models = {
@@ -486,10 +552,13 @@ def score(
         inputs, _ = load_inputs(folder, ("train", "val", "test"), scaler)
         require_data_version(folder, counts, inputs.labels, setup, complete=True)
         populations[holdout_seed] = inputs
+    start_saving(unfinished)
     for holdout_seed, inputs in populations.items():
         scores = predict_all(models, weights, inputs)
+        _save_scores(predictions_path(unfinished, holdout_seed, setup), inputs.labels, scores)
+    finish_saving(unfinished)
+    for holdout_seed, inputs in populations.items():
         path = predictions_path(models_dir, holdout_seed, setup)
-        _save_scores(path, inputs.labels, scores)
         print(f"{holdout_seed}: {len(inputs.labels):,} users scored -> {path.name}")
 
 

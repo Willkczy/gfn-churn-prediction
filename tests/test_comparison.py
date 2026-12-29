@@ -3,7 +3,11 @@
 import dataclasses
 import functools
 import json
+import os
 import shutil
+import signal
+import subprocess
+import sys
 
 import numpy as np
 import pandas as pd
@@ -680,6 +684,149 @@ def test_the_report_needs_the_data_of_the_training(v3, tmp_path):
     with pytest.raises(ValueError, match="not the data that the frozen models were trained on"):
         comparison_report.main(_v3_options(tmp_path, "data", "holdout"))
     assert (out / "comparison_v3_results.json").read_bytes() == before
+
+
+# --- One run at a time, and a run that was interrupted ---
+
+class Interrupted(Exception):
+    pass
+
+
+def _fail_at(monkeypatch, module, name, call):
+    """`module.name` works until its `call`-th call, which stops the run."""
+    real, calls = getattr(module, name), []
+
+    def fails(*args, **kwargs):
+        calls.append(args)
+        if len(calls) == call:
+            raise Interrupted
+        return real(*args, **kwargs)
+    monkeypatch.setattr(module, name, fails)
+
+
+SMALL_V3 = dataclasses.replace(V3, seeds=SEEDS)
+
+
+@pytest.fixture(scope="module")
+def small_models(v3):
+    """Two seeds, trained once; `train` takes them from here in the tests below."""
+    processed = v3[0] / "build" / "processed"
+    train_set, scaler = comparison.load_inputs(processed, ("train",))
+    val_set, _ = comparison.load_inputs(processed, ("val",), scaler)
+    return comparison._train_models(train_set, val_set, SEEDS)
+
+
+@pytest.mark.parametrize(
+    "module, name, call",
+    [
+        (comparison, "fit_calibration", 7),  # nothing saved yet
+        (comparison, "_save_model", 3),
+        (comparison, "_save_scores", 1),
+        (comparison.shutil, "move", 1),
+        (comparison.shutil, "move", 5),  # some models are in place
+        (comparison.shutil, "move", 11),  # 8 models, scaler, val scores, frozen file
+    ],
+)
+def test_an_interrupted_train_can_be_started_again(v3, small_models, tmp_path, monkeypatch, module, name, call):
+    monkeypatch.setattr(comparison, "_train_models", lambda *args: (small_models[0], {
+        k: dict(v) for k, v in small_models[1].items()}))
+    processed = v3[0] / "build" / "processed"
+    paths = {**comparison.output_paths(tmp_path / "out", SMALL_V3), "setup": SMALL_V3}
+    with monkeypatch.context() as patch:
+        _fail_at(patch, module, name, call)
+        with pytest.raises(Interrupted):
+            comparison.train(processed, **paths)
+    if name != "fit_calibration":
+        with pytest.raises(RuntimeError, match="`train` was interrupted"):
+            comparison.score(v3[0] / "new", holdout_seeds=HOLDOUTS, **paths)
+
+    frozen = comparison.train(processed, **paths)
+
+    assert comparison.load_frozen(paths["frozen_path"], paths["models_dir"], SMALL_V3) == frozen
+    assert len(list((tmp_path / "out").iterdir())) == 11  # and no hidden folder
+    with pytest.raises(FileExistsError, match="Already trained"):
+        comparison.train(processed, **paths)
+
+
+@pytest.mark.parametrize(
+    "module, name, call",
+    [(comparison, "_save_scores", 1), (comparison, "_save_scores", 2),
+     (comparison.shutil, "move", 1), (comparison.shutil, "move", 2)],
+)
+def test_an_interrupted_score_can_be_started_again(v3, tmp_path, monkeypatch, module, name, call):
+    run = _unscored_run(v3, tmp_path)
+    (run / "new").symlink_to(v3[0] / "new")
+    (run / "build").symlink_to(v3[0] / "build")
+    with monkeypatch.context() as patch:
+        _fail_at(patch, module, name, call)
+        with pytest.raises(Interrupted):
+            comparison.main(["score", *_v3_options(run, "holdout")])
+    with pytest.raises(RuntimeError, match="`score` was interrupted"):
+        comparison_report.main(_v3_options(run, "data", "holdout"))
+    if (name, call) == ("move", 2):  # the first population is in place: no other pair any more
+        with pytest.raises(FileExistsError, match="Already scored"):
+            comparison.main(["score", *_v3_options(run, "holdout", holdouts=(502, 503))])
+
+    comparison.main(["score", *_v3_options(run, "holdout")])
+
+    for seed in HOLDOUTS:
+        file = f"comparison_v3_predictions_{seed}.parquet"
+        pd.testing.assert_frame_equal(
+            pd.read_parquet(run / "out" / file), pd.read_parquet(v3[0] / "out" / file)
+        )
+    assert not list((run / "out").glob(".*"))
+    with pytest.raises(FileExistsError, match="Already scored"):
+        comparison.main(["score", *_v3_options(run, "holdout")])
+
+
+def test_only_one_run_at_a_time(v3, tmp_path, monkeypatch):
+    """A second `score` or `train` in the same folder, while the first one reads its models."""
+    run = _unscored_run(v3, tmp_path)
+    (run / "new").symlink_to(v3[0] / "new")
+    (run / "build").symlink_to(v3[0] / "build")
+    load, refused = comparison.joblib.load, []
+
+    def load_and_start_another(path):
+        if not refused:
+            refused.append(True)
+            with pytest.raises(RuntimeError, match="Another run"):
+                comparison.main(["score", *_v3_options(run, "holdout")])
+            (run / "out" / V3.frozen_path.name).rename(run / "frozen")
+            files = [p.rename(run / p.name) for p in (run / "out").iterdir()]
+            with pytest.raises(RuntimeError, match="Another run"):
+                comparison.main(["train", *_v3_options(run, "data")])
+            (run / "frozen").rename(run / "out" / V3.frozen_path.name)
+            for p in files:
+                p.rename(run / "out" / p.name)
+        return load(path)
+    monkeypatch.setattr(comparison.joblib, "load", load_and_start_another)
+    comparison.main(["score", *_v3_options(run, "holdout")])
+    assert refused and not _nothing_was_scored(run)
+
+
+def test_a_killed_run_leaves_no_lock(v3, tmp_path):
+    """Killed while the second population is saved, with no chance to clean up."""
+    run = _unscored_run(v3, tmp_path)
+    (run / "new").symlink_to(v3[0] / "new")
+    options = _v3_options(run, "holdout")
+    code = f"""
+import os, signal
+from src.models import comparison
+save, calls = comparison._save_scores, []
+def kill(*args):
+    calls.append(1)
+    if len(calls) == 2:
+        os.kill(os.getpid(), signal.SIGKILL)
+    save(*args)
+comparison._save_scores = kill
+comparison.main(["score", *{options!r}])
+"""
+    done = subprocess.run([sys.executable, "-c", code], cwd=REPO_ROOT, capture_output=True,
+                          env={**os.environ, "OMP_NUM_THREADS": "1"})
+    assert done.returncode == -signal.SIGKILL, done.stderr.decode()
+    assert _nothing_was_scored(run)
+    comparison.main(["score", *options])
+    assert len(list((run / "out").glob("*predictions_5*"))) == 2
 
 
 def test_the_two_comparisons_do_not_mix(v3, trained):

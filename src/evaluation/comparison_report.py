@@ -36,6 +36,7 @@ from src.models.comparison import (
     predictions_path,
     read_frozen,
     require_arguments,
+    require_finished,
     require_training_data,
     scaler_path,
 )
@@ -295,6 +296,7 @@ def report(
     """Compare the saved scores. Reads no model and can be repeated with the same result."""
     holdout_seeds = check_holdout_seeds(holdout_seeds, setup)
     frozen = read_frozen(frozen_path or setup.frozen_path, setup)
+    require_finished(models_dir, "score", setup)
     _, train_labels = load_xgb_split("train", processed_dir)
     require_training_data(processed_dir, train_labels, frozen)
     train_rates = persona_churn_rates(train_labels, _persona(train_raw_dir))
