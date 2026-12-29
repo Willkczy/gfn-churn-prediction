@@ -303,7 +303,8 @@ def _undo_late_refunds(tables, rng):
 def _change_earlier_rows(tables, rng):
     """The control: this has to change features."""
     s = tables["session_logs"].copy()
-    s.loc[s["end_time"].between(CUTOFF - pd.Timedelta(hours=3), CUTOFF), "avg_fps"] += 1e-9
+    ended = s["end_time"].between(CUTOFF - pd.Timedelta(hours=3), CUTOFF, inclusive="left")
+    s.loc[ended, "avg_fps"] += 1e-9
     p, e = tables["payments"].copy(), tables["subscription_events"].copy()
     last_day = CUTOFF_DAY - datetime.timedelta(days=1)
     p.loc[_after(tables, "payments"), "payment_date"] = last_day
@@ -379,11 +380,14 @@ def test_medians_are_taken_over_all_active_users(population):
 # (start, end) of each session. The n-th session of a user has the value n in every quality column
 # and ends normally, except the last one, which crashes.
 HAND_SESSIONS = {
+    "ends_a_second_before": [("02-20 20:00", "02-20 21:00"), ("02-25 22:00", "02-25 23:59:59")],
     "ends_at_cutoff": [("02-20 20:00", "02-20 21:00"), ("02-25 22:00", "02-26 00:00")],
     "ends_a_second_later": [("02-20 20:00", "02-20 21:00"), ("02-25 22:00", "02-26 00:00:01")],
+    "ends_an_hour_later": [("02-20 20:00", "02-20 21:00"), ("02-25 22:00", "02-26 01:00")],
     "only_running": [("02-14 20:00", "02-14 21:00"), ("02-25 23:00", "02-26 03:00")],
     "over_a_week_boundary": [("02-18 23:00", "02-19 02:00")],
     "running_at_the_later_cutoff": [("02-25 23:00", "02-26 03:00"), ("03-10 23:00", "03-11 01:00")],
+    "ends_at_the_later_cutoff": [("03-05 20:00", "03-05 21:00"), ("03-10 22:00", "03-11 00:00")],
 }
 # (payment date, status, refund date), always 10 dollars.
 HAND_PAYMENTS = {
@@ -449,7 +453,8 @@ def by_hand(spark, tmp_path_factory):
 @pytest.mark.parametrize(
     "user, week, mean, bad_exits",
     [
-        ("ends_at_cutoff", 4, 1.5, 0.5),  # counts; holds before v3 too
+        ("ends_a_second_before", 4, 1.5, 0.5),  # counts; holds before v3 too
+        ("ends_at_cutoff", 4, 1.0, 0.0),
         ("ends_a_second_later", 4, 1.0, 0.0),
         ("only_running", 3, 1.0, 0.0),  # holds before v3 too
         ("only_running", 4, None, None),
@@ -462,6 +467,16 @@ def test_quality_columns_at_the_edges(by_hand, user, week, mean, bad_exits):
     assert {c: row[c] for c in QUALITY} == dict.fromkeys(QUALITY, mean) | {
         "crash_exit_ratio": bad_exits
     }
+
+
+def test_no_feature_shows_what_ended_a_session_at_the_cutoff(by_hand):
+    """The generator cuts a running session when the next one starts. If that is at the cutoff, the
+    end time tells something about the prediction window. Same session, three end times."""
+    cut, *longer = (
+        [by_hand[5][user, week] | {"user_id": None} for week in range(1, 5)]
+        for user in ("ends_at_cutoff", "ends_a_second_later", "ends_an_hour_later")
+    )
+    assert [_changed_features(cut, rows) for rows in longer] == [{}, {}]
 
 
 def test_other_features_keep_the_running_session(by_hand):
@@ -478,6 +493,14 @@ def test_quality_columns_follow_the_window(by_hand):
     assert row["weekly_session_count"] == 1
     assert {row[c] for c in QUALITY} == {None}
     assert by_hand[7]["running_at_the_later_cutoff", 2]["avg_latency"] == 1.0
+
+
+def test_only_the_cutoff_of_the_window_hides_a_session_that_ends_at_it(by_hand):
+    """With observation weeks 7-10, 2024-03-11 00:00 does and 2024-02-26 00:00 does not."""
+    at_the_cutoff = by_hand[7]["ends_at_the_later_cutoff", 4]
+    assert (at_the_cutoff["avg_latency"], at_the_cutoff["crash_exit_ratio"]) == (1.0, 0.0)
+    earlier = by_hand[7]["ends_at_cutoff", 2]
+    assert (earlier["avg_latency"], earlier["crash_exit_ratio"]) == (1.5, 0.5)
 
 
 @pytest.mark.parametrize(
