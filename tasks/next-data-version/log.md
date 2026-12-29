@@ -70,6 +70,7 @@ left out of that check in this milestone.
 | 16 | **The real build** (step 6, first half), `workers/16-build.md`, worktree `v3-build`, from `2ebff1a`: seed 42, checks C1–C11 and R1. No training | claude, `claude-sonnet-5-6`, medium | `ctx_f703d852887a` (task `task_d2d264059943`) | Succeeded. C1–C11 pass: 516 uv tests, only the 3 Spark files skipped; 81 Spark tests, none skipped; validator 32 of 32; smoke test with unchanged floors. **R1a 13.56%** (6,779 of 50,000), **R1b train 13.12%** (4,463 of 34,009), **val 13.12%** (956 of 7,287), **test 13.14%** (958 of 7,290). SHA-256 of `checksums.txt`: `ba8a8bd2…` | **R1 met.** Counted again by the coordinator with own code from the raw data: same numbers; 80 tests and the validator repeated; seed 42 is in the log of the generation. Training and freeze by the same worker, task 17 |
 | 17 | **Training and freeze** (step 6, second half), `workers/17-train-freeze.md` | the worker of task 16 | `ctx_d91ae59747bd` (task `task_1262c2b09237`) | Succeeded, one training run of 108 s. **Freeze commit `7579a8f`**, merged as `6d5fabc`. 81 listed files (4 models with 20 seeds, scaler) and the val predictions. Mean val ROC-AUC: logreg 0.947, XGBoost 0.957, XGBoost weekly 0.957, LSTM 0.957, ensemble 0.958 | Checked by the coordinator: 20 seeds, all 81 checksums, no claim about the AUC band. Models copied to `models/comparison_v3_*` of the primary checkout and compared (`scratch/v3_checks/models_v3.sha256`). C12: the 488 earlier files are unchanged. **Step 6 done. Next: the owner picks the two test seeds** |
 | – | **Scored once** (step 7), on 2026-12-29 at 01:43 | coordinator | – | Populations 8773 (47,607 predicted users) and 7778 (47,596). Before that: the seeds checked in the logs, `src.dataset.validate` 32 of 32 on both (G16), all model files unchanged. One run, 48 s, no interruption | Report with 10,000 resamples, then recompute, task 18 |
+| 18 | Recompute (step 8), `workers/18-recompute.md`, worktree `v3-recompute` | codex, `gpt-6.3-astra`, medium | `ctx_4f501e586c58` (task `task_f58ef5281ab3`) | running | Then the write-up, after the owner's decision about R2 |
 
 ### Questions of workers
 | Task | Question | Answer, and where it follows from |
@@ -121,7 +122,24 @@ name of the folder. And `src.dataset.validate` must pass on both populations dir
   `vs_baseline` features. The code divides raw values, so they stay in. Older than this milestone, not a change of `v3`.
 
 ### Open for the owner
-Nothing.
+- **R2 is missed.** Is `v3` used all the same, with the miss recorded (a waiver is not a pass)?
+
+### Results of the one scoring, 2026-12-29
+`models/comparison_v3_results.json`, SHA-256 `545a6a98…`, 10,000 resamples. Not yet recomputed by another model.
+
+| | Population 7778 | Population 8773 | Result |
+|---|---|---|---|
+| Predicted users, churn rate | 47,596, 14.82% | 47,607, 15.04% | – |
+| **R2** ROC-AUC of XGBoost, mean of 20 seeds | 0.9311 (0.9021–0.9413) | 0.9365 (0.9124–0.9444) | **Missed in both**, band 0.85–0.93 |
+| **R3** best model by PR-AUC | LSTM 0.7108 | ensemble 0.7176 | – |
+| **R3** recommended by the rule | LSTM | XGBoost | **The populations disagree, none is picked** |
+| **R4** LSTM − XGBoost weekly, PR-AUC | +0.0022 [−0.0089, +0.0135] | +0.0011 [−0.0095, +0.0120] | **Not separated** |
+| R5 fewest sessions in weeks 7–8, PR-AUC / ROC-AUC | 0.329 / 0.801 | 0.330 / 0.800 | Every model is far above it |
+| R5 ROC-AUC inside about_to_churn | 0.47–0.49 | 0.48–0.51 | No model shows who of them churns |
+
+PR-AUC of all models, 7778 / 8773: logreg 0.691 / 0.702, XGBoost 0.700 / 0.713, XGBoost weekly 0.709 / 0.716, LSTM 0.711 / 0.717,
+ensemble 0.705 / 0.718. The coordinator counted the users, the labels, ROC-AUC and PR-AUC again from the raw data and the saved scores: equal.
+Hot weeks: 7778 weeks 2 (1.62), 4 (1.62) and 6 (1.58); 8773 weeks 4 (1.50) and 6 (1.77); seed 42 weeks 8 (1.73) and 9 (1.65).
 
 ### Test seeds
 **8773 and 7778**, written down on 2026-12-29 before any population was generated. Rule, fixed before it was run: the SHA-256 of
