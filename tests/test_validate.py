@@ -5,6 +5,10 @@ the matching check to report it.
 """
 
 import dataclasses
+import os
+import shutil
+import subprocess
+import sys
 
 import numpy as np
 import pandas as pd
@@ -21,6 +25,7 @@ from src.dataset.aggregation import (
     reshape_lstm,
 )
 from src.dataset.validate import CHECKS, SPLITS, Datasets, main, run_checks
+from src.paths import REPO_ROOT
 
 # Sessions per week for weeks 1-4, and users of that persona in each split.
 PERSONAS = {
@@ -513,3 +518,24 @@ def test_cli_exit_codes(data, folders, tmp_path, capsys):
 
     (tmp_path / "raw" / "users.parquet").unlink()
     assert main(folders) == 2
+
+
+@pytest.mark.parametrize("data_dir, error", [("typo", True), ("", False), (None, False)])
+def test_a_missing_build_is_an_error_only_if_it_was_named(tmp_path, data_dir, error):
+    """tests/test_data_invariants.py in a copy of the repo without data/."""
+    shutil.copytree(REPO_ROOT / "src", tmp_path / "src", ignore=shutil.ignore_patterns("__pycache__"))
+    (tmp_path / "tests").mkdir()
+    for name in ("pyproject.toml", "tests/__init__.py", "tests/test_data_invariants.py"):
+        shutil.copy(REPO_ROOT / name, tmp_path / name)
+    env = {k: v for k, v in os.environ.items() if k != "GFN_DATA_DIR"}
+    if data_dir is not None:
+        env["GFN_DATA_DIR"] = data_dir
+    done = subprocess.run(
+        [sys.executable, "-m", "pytest", "-q", "-rs", "-m", "data", "tests/"],
+        cwd=tmp_path, env=env, capture_output=True, text=True,
+    )
+    assert (done.returncode != 0) == error, done.stdout
+    if error:
+        assert f"GFN_DATA_DIR=typo: no dataset in {tmp_path / 'typo' / 'processed'}" in done.stdout
+    else:
+        assert " skipped" in done.stdout and "passed" not in done.stdout

@@ -1,9 +1,12 @@
 """Invariant checks against the real generated dataset under data/processed/, or under the folder in
 the environment variable GFN_DATA_DIR (src/paths.py).
 
-Skipped automatically when that directory (or its expected files) is absent,
-e.g. in CI where data is never generated.
+Without that variable they are skipped when data/processed/ (or its expected files) is absent, e.g. in
+CI where data is never generated. With it, missing files are an error: whoever names a build wants
+it checked, and a mistyped folder must not look like a passed run.
 """
+
+import os
 
 import pandas as pd
 import pytest
@@ -15,6 +18,8 @@ _SPLITS = ("train", "val", "test")
 _XGB_FILES = {s: PROCESSED_DIR / f"xgboost_{s}.parquet" for s in _SPLITS}
 
 _DATA_PRESENT = all(p.exists() for p in _XGB_FILES.values())
+if os.environ.get("GFN_DATA_DIR") and not _DATA_PRESENT:
+    raise FileNotFoundError(f"GFN_DATA_DIR={os.environ['GFN_DATA_DIR']}: no dataset in {PROCESSED_DIR}")
 
 pytestmark = pytest.mark.data
 
