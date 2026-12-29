@@ -48,6 +48,8 @@ SESSIONS = {
         BASELINE, WEEK_7, WEEK_8,
         *_overlapping_at_cutoff(datetime(2024, 2, 26, 11), datetime(2024, 2, 26, 9)),
     ],
+    "only_ends_at_cutoff": [WEEK_7, (datetime(2024, 2, 25, 22), CUTOFF)],
+    "only_ends_just_before": [WEEK_7, (datetime(2024, 2, 25, 22), datetime(2024, 2, 25, 23, 59, 59))],
     "crosses_other_weeks": [
         (datetime(2024, 1, 28, 23), datetime(2024, 1, 29, 1)),  # baseline -> observation
         (datetime(2024, 2, 11, 23), datetime(2024, 2, 12, 2)),  # calendar week 6 -> 7
@@ -89,7 +91,7 @@ def weekly():
         payments=spark.createDataFrame(
             [],
             "payment_id string, user_id string, payment_date date, amount_usd double, "
-            "status string",
+            "status string, refund_date date",
         ),
     )
     rows = [r.asDict() for r in features.orderBy("user_id", "week_num").collect()]
@@ -110,6 +112,18 @@ def test_playtime_stops_at_the_prediction_cutoff(weekly):
 def test_no_feature_depends_on_how_long_a_session_runs_past_the_cutoff(weekly):
     for at_cutoff, later in zip(weekly["ends_at_cutoff"], weekly["ends_much_later"], strict=True):
         assert later | {"user_id": None} == at_cutoff | {"user_id": None}
+
+
+def test_a_session_ending_at_the_cutoff_has_no_quality_but_all_its_minutes(weekly):
+    """A session that starts at the cutoff may have ended it, so how it ended is not known yet."""
+    quality = [
+        "avg_latency", "avg_fps", "frame_drop_rate", "disconnect_rate",
+        "avg_bitrate", "avg_jitter", "packet_loss_avg", "crash_exit_ratio",
+    ]
+    week_4 = weekly["only_ends_at_cutoff"][3]
+    assert [week_4[c] for c in quality] == [None] * 8
+    assert (week_4["weekly_session_count"], week_4["total_playtime_min"]) == (1, 120)
+    assert weekly["only_ends_just_before"][3]["avg_latency"] == 30.0
 
 
 def test_sessions_across_other_week_boundaries_keep_their_full_length(weekly):

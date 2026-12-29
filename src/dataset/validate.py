@@ -1,4 +1,4 @@
-"""Validate generated data: weekly features (Phase 2) and train/val/test splits (Phase 3).
+"""Validate generated data: raw events, weekly features (Phase 2) and train/val/test splits (Phase 3).
 
 Ports the assertions of `notebooks/phase2_validation.ipynb` and
 `notebooks/phase3_validation.ipynb` to plain pandas, so they run without Spark
@@ -7,6 +7,8 @@ after every data regeneration. Every check runs even if an earlier one fails.
 Reads:
   - <raw-dir>/users.parquet
   - <raw-dir>/session_logs.parquet
+  - <raw-dir>/subscription_events.parquet
+  - <raw-dir>/payments.parquet
   - <processed-dir>/weekly_features.parquet
   - <processed-dir>/xgboost_{train,val,test}.parquet
   - <processed-dir>/lstm_{train,val,test}.npz
@@ -39,11 +41,15 @@ OBS_WEEKS = [1, 2, 3, 4]  # window-local week_num, see configs/temporal_conventi
 
 @dataclass(frozen=True)
 class Datasets:
-    users: pd.DataFrame  # user_id, persona (persona is for validation only, never a feature)
+    # user_id, subscription_tier, persona (persona is for validation only, never a feature)
+    users: pd.DataFrame
     weekly: pd.DataFrame
     xgb: dict[str, pd.DataFrame]
     lstm: dict[str, dict[str, np.ndarray]]
-    sessions: pd.DataFrame  # user_id, start_time: the raw data the labels come from
+    # The raw data that features, labels and predicted users come from
+    sessions: pd.DataFrame  # user_id, start_time, end_time
+    events: pd.DataFrame  # subscription_events
+    payments: pd.DataFrame
     windows: Windows = DEFAULT_WINDOWS
 
 
@@ -58,13 +64,18 @@ def load_datasets(
         with np.load(processed_dir / f"lstm_{s}.npz", allow_pickle=True) as npz:
             lstm[s] = dict(npz)
     return Datasets(
-        users=pd.read_parquet(raw_dir / "users.parquet", columns=["user_id", "persona"]),
+        users=pd.read_parquet(
+            raw_dir / "users.parquet", columns=["user_id", "subscription_tier", "persona"]
+        ),
         weekly=pd.read_parquet(processed_dir / "weekly_features.parquet"),
         xgb={s: pd.read_parquet(processed_dir / f"xgboost_{s}.parquet") for s in SPLITS},
         lstm=lstm,
         sessions=pd.read_parquet(
-            raw_dir / "session_logs.parquet", columns=["user_id", "start_time"]
+            raw_dir / "session_logs.parquet", columns=["user_id", "start_time", "end_time"]
         ),
+        events=pd.read_parquet(raw_dir / "subscription_events.parquet"),
+        # All columns: data before v3 has no refund_date, which is a failed check and not a crash.
+        payments=pd.read_parquet(raw_dir / "payments.parquet"),
         windows=windows,
     )
 
@@ -101,6 +112,111 @@ def _weekly_means(d: Datasets, persona: str, cols: list[str]) -> pd.DataFrame:
     """Mean of each column per week_num, for one persona."""
     ids = d.users.loc[d.users["persona"] == persona, "user_id"]
     return d.weekly[d.weekly["user_id"].isin(ids)].groupby("week_num")[cols].mean()
+
+
+def _starts_between(d: Datasets, first: pd.Timestamp, end: pd.Timestamp) -> pd.DataFrame:
+    """The raw sessions that start from `first` to before `end`."""
+    start = d.sessions["start_time"]
+    return d.sessions[(start >= first) & (start < end)]
+
+
+def _predicted_users(d: Datasets) -> set[str]:
+    """Counted again from the raw sessions, not with the code that chose the users."""
+    cutoff = pd.Timestamp(d.windows.obs_end)
+    return set(_starts_between(d, cutoff - pd.Timedelta(days=14), cutoff)["user_id"])
+
+
+# ---------------------------------------------------------------------------
+# Raw events (configs/data_design.md, "v3")
+# ---------------------------------------------------------------------------
+
+TIERS = {"free": 0, "priority": 1, "ultimate": 2}
+# First day on which an event of that kind can happen. The raw data always covers the same 12 weeks.
+FIRST_EVENT_DAY = {
+    "renew": pd.Timestamp("2024-01-01"),
+    "upgrade": pd.Timestamp("2024-01-01"),
+    "downgrade": pd.Timestamp("2024-02-12"),  # second half
+    "cancel": pd.Timestamp("2024-02-26"),  # last third
+}
+LAST_EVENT_DAY = pd.Timestamp("2024-03-24")
+
+
+@check
+def raw_sessions_do_not_overlap(d: Datasets) -> str:
+    # Comparisons with a missing time are always False, so it would never count as an overlap.
+    n = int(d.sessions[["start_time", "end_time"]].isna().any(axis=1).sum())
+    _require(n == 0, f"{n:,} sessions without a start or end time")
+    s = d.sessions.sort_values(["user_id", "start_time", "end_time"])
+    n = int((s.groupby("user_id")["start_time"].shift(-1) < s["end_time"]).sum())
+    _require(n == 0, f"{n:,} of {len(s):,} sessions still run when the user's next one starts")
+    return f"no user is in two of the {len(s):,} sessions at the same time"
+
+
+@check
+def raw_subscription_events_in_possible_order(d: Datasets) -> str:
+    """In the order (event_date, event_id), every event starts from the tier before it.
+
+    A row can break several rules; each one is counted on its own.
+    """
+    e = d.events.assign(
+        event_date=pd.to_datetime(d.events["event_date"]),
+        number=d.events["event_id"].str.removeprefix("SE").astype(int),
+    ).sort_values(["user_id", "event_date", "number"])
+    kind, day = e["event_type"], e["event_date"]
+    by_user = e.groupby("user_id")
+    first = by_user.cumcount() == 0
+
+    def date_of(event_type: str) -> pd.Series:
+        """For every event: the day on which its user has that kind of event."""
+        return day.where(kind == event_type).groupby(e["user_id"]).transform("min")
+
+    after_cancel = (kind == "cancel").groupby(e["user_id"]).cumsum() - (kind == "cancel") > 0
+    step = e["to_tier"].map(TIERS) - e["from_tier"].map(TIERS)
+    tiers_fit = (
+        ((kind == "renew") & (step == 0))
+        | ((kind == "upgrade") & (step > 0))
+        | ((kind == "downgrade") & (step < 0))
+        | ((kind == "cancel") & e["from_tier"].isin(TIERS) & e["to_tier"].isna())
+    )
+    before = by_user["to_tier"].shift().where(
+        ~first, e["user_id"].map(d.users.set_index("user_id")["subscription_tier"])
+    )
+    broken = {
+        # Comparisons with a missing date are always False, so no other rule would find these.
+        "have no date": day.isna(),
+        "are of a kind the user already had": e.duplicated(["user_id", "event_type"]),
+        "are outside the days for their kind": (day < kind.map(FIRST_EVENT_DAY))
+        | (day > LAST_EVENT_DAY),
+        # After a cancel there is no tier. Whatever follows it is counted in the next line.
+        "do not start from the tier before them": (e["from_tier"] != before)
+        & (by_user["event_type"].shift() != "cancel"),
+        # The cancel is the last event, so a second cancel is one too many as well.
+        "are on or after the day of a cancel": after_cancel
+        | ((kind != "cancel") & (day >= date_of("cancel"))),
+        "are downgrades, but not later than the upgrade": (kind == "downgrade")
+        & (day <= date_of("upgrade")),
+        "are renewals after another event of the same day": (kind == "renew")
+        & (day == by_user["event_date"].shift()),
+        "have tiers that do not fit their kind": ~tiers_fit,
+    }
+    counts = {rule: int(rows.sum()) for rule, rows in broken.items() if rows.any()}
+    _require(not counts, "; ".join(f"{n:,} events {rule}" for rule, n in counts.items()))
+    return f"{len(e):,} subscription events, each possible after the one before it"
+
+
+@check
+def raw_refund_dates_match_status(d: Datasets) -> str:
+    _require("refund_date" in d.payments, "payments has no column refund_date")
+    paid, refund = (pd.to_datetime(d.payments[c]) for c in ("payment_date", "refund_date"))
+    n = int(paid.isna().sum())
+    _require(n == 0, f"{n:,} payments without payment_date")
+    refunded = d.payments["status"] == "refunded"
+    days = (refund - paid).dt.days
+    n = int((refunded != refund.notna()).sum())
+    _require(n == 0, f"{n:,} payments where refund_date does not match the status")
+    n = int((~days[refunded].between(1, 14)).sum())
+    _require(n == 0, f"{n:,} refunds not 1 to 14 days after the payment")
+    return f"{int(refunded.sum()):,} refunds, all 1 to 14 days after the payment"
 
 
 # ---------------------------------------------------------------------------
@@ -172,10 +288,26 @@ def _require_null_iff_no_sessions(d: Datasets, cols: list[str]) -> str:
 
 @check
 def weekly_streaming_nulls_match_inactive_weeks(d: Datasets) -> str:
-    return _require_null_iff_no_sessions(d, [
+    """Null exactly without a session that ended before the cutoff, counted from the raw sessions."""
+    first, cutoff = pd.Timestamp(d.windows.obs_start), pd.Timestamp(d.windows.obs_end)
+    ended = _starts_between(d, first, cutoff)
+    ended = ended[ended["end_time"] < cutoff]
+    week = (ended["start_time"] - first).dt.days // 7 + 1
+    has_ended = pd.MultiIndex.from_frame(d.weekly[["user_id", "week_num"]]).isin(
+        pd.MultiIndex.from_arrays([ended["user_id"], week]).unique()
+    )
+    cols = [
         "avg_latency", "avg_fps", "frame_drop_rate", "disconnect_rate",
         "avg_bitrate", "avg_jitter", "packet_loss_avg", "crash_exit_ratio",
-    ])
+    ]
+    for col in cols:
+        n = int((d.weekly[col].notna() != has_ended).sum())
+        _require(n == 0, f"{col}: {n:,} rows where null does not match a week without ended session")
+    only_running = int((~has_ended & (d.weekly["weekly_session_count"] > 0)).sum())
+    return (
+        f"{len(cols)} columns null in exactly the {int((~has_ended).sum()):,} weeks without an "
+        f"ended session, {only_running:,} of them with a session that runs to the cutoff or beyond"
+    )
 
 
 @check
@@ -358,17 +490,17 @@ def hardcore_activity_is_stable(d: Datasets) -> str:
 
 @check
 def splits_have_all_rows(d: Datasets) -> str:
-    n_users = len(d.users)
+    n_users = len(_predicted_users(d))
     n_xgb = sum(len(d.xgb[s]) for s in SPLITS)
     n_lstm = sum(len(d.lstm[s]["X"]) for s in SPLITS)
-    _require(n_xgb == n_users, f"XGBoost rows: {n_xgb:,}, users: {n_users:,}")
-    _require(n_lstm == n_users, f"LSTM rows: {n_lstm:,}, users: {n_users:,}")
-    return f"{n_users:,} users in both formats"
+    _require(n_xgb == n_users, f"XGBoost rows: {n_xgb:,}, predicted users: {n_users:,}")
+    _require(n_lstm == n_users, f"LSTM rows: {n_lstm:,}, predicted users: {n_users:,}")
+    return f"{n_users:,} of {len(d.users):,} users are predicted, in both formats"
 
 
 @check
 def splits_disjoint_and_exhaustive(d: Datasets) -> str:
-    all_users = set(d.users["user_id"])
+    predicted = _predicted_users(d)
     ids_by_format = {
         "XGBoost": [set(d.xgb[s].index) for s in SPLITS],
         "LSTM": [set(d.lstm[s]["user_ids"]) for s in SPLITS],
@@ -376,8 +508,13 @@ def splits_disjoint_and_exhaustive(d: Datasets) -> str:
     for fmt, (train, val, test) in ids_by_format.items():
         overlap = (train & val) | (train & test) | (val & test)
         _require(not overlap, f"{fmt}: {len(overlap):,} users in more than one split")
-        _require(train | val | test == all_users, f"{fmt}: splits do not match the users table")
-    return "no user is missing or in two splits"
+        found = train | val | test
+        _require(
+            found == predicted,
+            f"{fmt}: {len(found - predicted):,} users without a session in the last 14 days before "
+            f"the cutoff, {len(predicted - found):,} with one are missing",
+        )
+    return "no predicted user is missing or in two splits, and nobody else is in one"
 
 
 @check
@@ -440,16 +577,15 @@ def raw_sessions_cover_prediction_window(d: Datasets) -> str:
 @check
 def labels_match_raw_sessions(d: Datasets) -> str:
     """Counted again from the raw sessions, not with the code that made the labels."""
-    start = d.sessions["start_time"]
-    in_window = (start >= pd.Timestamp(d.windows.obs_end)) & (
-        start < pd.Timestamp(d.windows.pred_end)
-    )
-    played = d.sessions.loc[in_window, "user_id"].unique()
+    played = _starts_between(
+        d, pd.Timestamp(d.windows.obs_end), pd.Timestamp(d.windows.pred_end)
+    )["user_id"].unique()
     for s in SPLITS:
         churn = d.xgb[s]["churn"]
         wrong = churn.index[churn.to_numpy() != ~churn.index.isin(played)]
         _require(len(wrong) == 0, f"{s}: {len(wrong):,} wrong labels, first {list(wrong[:3])}")
-    return f"churn = no session in the prediction window, for all {len(d.users):,} users"
+    n_users = sum(len(d.xgb[s]) for s in SPLITS)
+    return f"churn = no session in the prediction window, for all {n_users:,} predicted users"
 
 
 @check

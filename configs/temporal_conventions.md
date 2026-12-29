@@ -64,6 +64,8 @@ labels and splits as before (`tests/test_windows.py`, `tests/test_feature_window
 - Both the feature pipeline and the dataset pipeline take these options and need the same ones. The dataset
   pipeline stops if the features were built with another observation window. It cannot see with which baseline
   they were built: a different `--baseline-weeks` goes unnoticed.
+- The predicted users follow the window: a session in its last 14 days. Two windows have different predicted users, so
+  `--split-from` stops on `v3` data and the retraining simulation cannot be repeated there without a new decision.
 - Labels are refused when the prediction window runs past week 12; everybody would count as churned.
 - The `*_last_4w` columns cover the whole observation window, so with `--obs-weeks 2` they cover two weeks.
   Features of windows with different lengths cannot be compared.
@@ -85,13 +87,27 @@ Features may only use what is known at the end of week 8.
   (2026-12-26) the full length was used, which leaked up to 12 hours of the prediction window.
 - As a result week 8 loses those minutes while weeks 5–7 keep theirs, so week 8 playtime is slightly
   low compared with the other weeks.
-- **Known limit:** the per-session columns (exit type, disconnects, frame drops, average latency, …)
-  are single values for the whole session and cannot be split at the cutoff. For a session still
-  running at the cutoff they include what happened after it. This is a leak, not only a limit: 19,267 sessions of
-  13,855 users in the standard window. It is small (see "Second review" in `docs/model_comparison.md`) and still in
-  `v2.1`. To fix with the next data version: take these columns only from sessions that ended by the cutoff.
+- **Values known only at the end of a session** (exit type, disconnects, frame drops, average latency, …)
+  are single values for the whole session and cannot be split at the cutoff. Since `v3` the eight quality columns use
+  only sessions with `end_time` < cutoff. A session that ends exactly at the cutoff does not count, because a session that
+  starts at the cutoff may have ended it. If no session of a week ended before the cutoff, the columns are null. All other
+  features keep a session that ends at the cutoff. In `v3` this leaves out 13,639 sessions, and 99 user-weeks have sessions but
+  none that ended in time. `src.dataset.validate` checks where the columns are null and that the
+  values are in a possible range; it does not calculate them again.
+- *Up to `v2.1` this was a leak:* a session still running at the cutoff counted with what happened after it, 19,267
+  sessions of 13,855 users in the standard window. It is small (see "Second review" in `docs/model_comparison.md`).
+- **Refunds count from their own date.** A payment is refunded only if `refund_date` < cutoff (since `v3`). Refunded on
+  the cutoff day or later, it is a successful payment for the features. Up to `v2.1` there was no such date and a refund
+  counted from the day of the payment.
+- Payments and subscription events count by their day: the last one before the cutoff is 2024-02-25.
 - The churn label also goes by start time. A session that runs past the cutoff does not make a user
   active in the prediction window.
+
+### Predicted users: the last two weeks before the cutoff
+
+Since `v3` only users with a session that starts in the last 14 days of the observation window are in the train, val and
+test files: 2024-02-12 00:00 ≤ `start_time` < 2024-02-26 00:00, weeks 7–8. The label is still made for everybody, and
+`weekly_features.parquet` keeps everybody. See `data_design.md`, "Who is predicted".
 
 ### Phase 2 internal `week_num`
 
@@ -160,7 +176,9 @@ session. About 25% of about_to_churn users escaped the churn label that way (M1)
 of all users. The rest comes from casual users with naturally quiet fortnights and from
 partial churners whose sparse sessions happen to miss weeks 9–10. The first v2
 generation gave 12.9%; after the one allowed adjustment it is 13.6% (see
-`data_design.md`, "v2 Hardening").
+`data_design.md`, "v2 Hardening"). These are v2 rates of all users. v3 keeps the timeline, but has other
+sessions and leaves inactive users out of the splits: 13.56% of all users churn, and 13.12–13.14% of the predicted
+users in each split. v3 missed its AUC band (XGBoost ROC-AUC 0.9311 and 0.9365 on two new test populations, band 0.85–0.93). The owner waived that on 2026-12-29; a waiver is not a pass.
 
 ---
 
@@ -174,6 +192,7 @@ generation gave 12.9%; after the one allowed adjustment it is 13.6% (see
 | `BASELINE_END = OBS_START = 2024-01-29` | same notebooks | Split between baseline (wk 1–4) and obs (wk 5–8) |
 | `OBS_END = 2024-02-26` | same notebooks | End of obs window (= start of pred window) |
 | `PRED_START = 2024-02-26`, `PRED_END = 2024-03-11` | `notebooks/phase3_dataset_construction.ipynb` | Churn label window (weeks 9–10) |
+| `ACTIVE_DAYS = 14` | [src/dataset/config.py](../src/dataset/config.py) | Predicted users: a session in this many days before the cutoff |
 | `DATA_START`, `DATA_WEEKS`, `Windows` (all window boundaries) | [src/windows.py](../src/windows.py) | Feature and dataset pipelines; the notebooks keep their own copies |
 
 If you change any of these, update **both** the constant and this doc.

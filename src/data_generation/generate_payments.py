@@ -1,5 +1,6 @@
 import numpy as np
 import pandas as pd
+import pyarrow as pa
 
 # --- Subscription pricing ---
 TIER_MONTHLY_PRICE = {
@@ -45,6 +46,12 @@ PERSONA_PAYMENT_BEHAVIOR = {
 IN_APP_AMOUNTS = [0.99, 1.99, 2.99, 4.99, 9.99]
 IN_APP_WEIGHTS = [0.30, 0.30, 0.20, 0.15, 0.05]
 
+REFUND_DAYS = (1, 14)  # a refund happens this many days after the payment, all equally likely
+
+# Refund dates use their own random stream, so that every other column stays the same for a seed.
+# (Stream 1 belongs to the decay profiles in generate_session_logs.py.)
+_REFUND_DATE_STREAM = 2
+
 PAYMENT_METHODS = ["credit_card", "paypal", "gift_card"]
 PAYMENT_METHOD_WEIGHTS = [0.60, 0.25, 0.15]
 
@@ -57,6 +64,20 @@ def _assign_status(rng: np.random.Generator, failed_prob: float, refund_prob: fl
     elif roll < failed_prob + refund_prob:
         return "refunded"
     return "success"
+
+
+def _draw_refund_dates(payments: pd.DataFrame, seed: int) -> pd.Series:
+    """The day of the refund for every refunded payment, null for all others.
+
+    It can be later than the last day of the data. The type is fixed, because Arrow cannot tell it
+    from the values if nothing was refunded: the column would have the type `null` in the file.
+    """
+    rng = np.random.default_rng([seed, _REFUND_DATE_STREAM])
+    first, last = REFUND_DAYS
+    days = pd.to_timedelta(rng.integers(first, last + 1, size=len(payments)), unit="D")
+    dates = (pd.to_datetime(payments["payment_date"]) + days).dt.date
+    dates = dates.where(payments["status"] == "refunded", None)
+    return dates.astype(pd.ArrowDtype(pa.date32()))
 
 
 def generate_payments(
@@ -88,6 +109,10 @@ def generate_payments(
 
                 status = _assign_status(rng, behavior["failed_prob"], behavior["refund_prob"])
 
+                # about_to_churn: skip 3rd month payment with 50% chance (stopped caring)
+                if persona == "about_to_churn" and month_offset == 2 and rng.random() < 0.5:
+                    continue
+
                 all_payments.append({
                     "user_id": user_id,
                     "payment_date": payment_date,
@@ -96,10 +121,6 @@ def generate_payments(
                     "payment_method": payment_method,
                     "status": status,
                 })
-
-                # about_to_churn: skip 3rd month payment with 50% chance (stopped caring)
-                if persona == "about_to_churn" and month_offset == 2 and rng.random() < 0.5:
-                    break
 
         # --- 2. Day pass purchases ---
         total_day_passes = max(0, int(rng.normal(
@@ -143,6 +164,7 @@ def generate_payments(
     # Add payment_id
     df.insert(0, "payment_id", [f"PAY{i:07d}" for i in range(1, len(df) + 1)])
 
+    df["refund_date"] = _draw_refund_dates(df, seed)
     df["payment_date"] = pd.to_datetime(df["payment_date"]).dt.date
     df = df.sort_values("payment_date").reset_index(drop=True)
 

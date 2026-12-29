@@ -21,7 +21,7 @@ GOLDEN = Path(__file__).parent / "golden"
 TABLES = ("users", "session_logs", "game_catalog", "subscription_events", "payments")
 DATE_COLS = {
     "users": ["signup_date"], "session_logs": ["start_time", "end_time"],
-    "subscription_events": ["event_date"], "payments": ["payment_date"],
+    "subscription_events": ["event_date"], "payments": ["payment_date", "refund_date"],
 }
 
 
