@@ -5,7 +5,7 @@
 - Branch: `feature/next-data-version`, from `develop` at `0f72681`
 - Approval commit of spec and acceptance criteria: `22ec577` (2026-12-28)
 - Commit of the accepted acceptance tests (step 2): `<hash>`
-- Orca Run: `<run id>`
+- Orca Run: `run_5d7fdbc5daf7`
 
 ## Models of the workers
 Set by the owner on 2026-12-28. Passed to `worker-start` with `--model` and `--effort`.
@@ -38,6 +38,7 @@ left out of that check in this milestone.
 ## Tasks
 | # | Task | Agent | Dispatch | Result | Next step and why |
 |---|---|---|---|---|---|
+| 1 | Acceptance tests (step 2), `workers/01-acceptance-tests.md`, worktree `v3-acceptance-tests`, from `496e04b` | claude, `claude-opus-5-6`, high | `ctx_0696e3aff616` (task `task_cf2c0ac07b64`) | running since 2026-12-28 | |
 
 ## Findings
 | # | Found by | Finding | Severity | Confirmed? | Fixed in |
