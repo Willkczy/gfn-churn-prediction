@@ -50,7 +50,9 @@ left out of that check in this milestone.
 | 6 | **Fix round 1 of the data part** (step 5), `workers/06-fix-1-data.md`: F1, F2 (validator only), F3, F5, F6, F7 | the implementer | `ctx_0ddcd2ff50b7` (task `task_e2b80ccd50a5`) | Succeeded, `9e9a992..d70870b` (5 commits). All six fixed. 437 uv and 75 Spark tests pass, only the 3 Spark files skipped in uv; the new tests fail on the old code; the trial build is valid without a rebuild and its payments and events are unchanged | Scope clean. Recheck in 7a and 7b |
 | 7a | Recheck of review 1 (F1, F2, F3, F5, F6), `workers/07-recheck-1-data.md`, at `d70870b` | the reviewer of 3a | `ctx_f98f5bc85df9` (task `task_ba32f6229048`) | F1, F3, F5, F6 and the validator part of F2 hold, also in variations. C7 in the acceptance tests still accepts an event without a date | Known; for the author of the acceptance tests, see below |
 | 7b | Recheck of review 2 (F1, F7), same brief, at `d70870b` | the reviewer of 3b | `ctx_80e020cb6f81` (task `task_1d01ea49655a`) | F1 and F7 fixed, also in variations. Rest of F7: the Spark acceptance tests also skip with exit 0 on a mistyped folder | For the author of the acceptance tests. **Data part: no confirmed finding open except these test changes and F4** |
-| 8 | **Fix round 1 of the comparison code** (step 5), `workers/08-fix-1-comparison.md`: G1–G10 | the implementer | `ctx_8650384f5b9f` (task `task_a6e9e41f4aa3`) | running since 2026-12-28 | Then recheck by the reviewers of 5a and 5b |
+| 8 | **Fix round 1 of the comparison code** (step 5), `workers/08-fix-1-comparison.md`: G1–G10 | the implementer | `ctx_8650384f5b9f` (task `task_a6e9e41f4aa3`) | Succeeded, `33af59c`, `29d58ea`, `7ed66f8`. G1–G10 fixed. 467 uv tests pass, only the 3 Spark files skipped. Each of 17 safeguards removed makes a test fail; the v2.1 report is byte-identical to `a49c9ae` (500 resamples); at full size, wrong data is refused and nothing is scored. The commands stay the same | Scope clean. One permission prompt (`rm -rf` of the worker's own temporary folder) was denied by the coordinator with another way to do it. Recheck in 9a and 9b |
+| 9a | Recheck of review 5a, `workers/09-recheck-1-comparison.md`, at `7ed66f8` | the reviewer of 5a | `ctx_a90ba843fc0a` (task `task_3f1b42791f97`) | running | |
+| 9b | Recheck of review 5b, same brief, at `7ed66f8` | the reviewer of 5b | `ctx_020cdd188cc2` (task `task_5dcc57b283c1`) | running | |
 
 ### Questions of workers
 | Task | Question | Answer, and where it follows from |
@@ -77,6 +79,17 @@ In the primary checkout, not in git: evidence of tasks 1 and 2 in `scratch/v3_ch
 - F2: an event without a date must break a rule of C7.
 - F7: `tests/test_v3_build.py` run alone, and `tests/test_v3_features_spark.py`, must not end with exit 0 on a mistyped `GFN_DATA_DIR`.
 - F4, if the owner agrees: a session that ends exactly at the cutoff does not count.
+
+### Commands for steps 6 and 7
+From the repository root, with `OMP_NUM_THREADS=1`. BUILD and HOLDOUT/seed_A, seed_B each have `raw/` and `processed/`.
+```bash
+uv run python -m src.models.comparison train --comparison v3 --data-dir BUILD
+# commit docs/model_comparison_v3_frozen.json, then ask the owner for the two seeds
+uv run python -m src.models.comparison score --comparison v3 --holdout-dir HOLDOUT --holdout-seeds A B
+uv run python -m src.evaluation.comparison_report --comparison v3 --data-dir BUILD --holdout-dir HOLDOUT --holdout-seeds A B
+```
+The data does not record its generator seed. So the coordinator checks the seed in the log of the generation, not only the
+name of the folder.
 
 ### Accepted as it is
 - `search_weight` stops if no weight reaches precision 0.75 on val. Very unlikely, and it stops before anything is saved. If it
@@ -107,16 +120,16 @@ In the primary checkout, not in git: evidence of tasks 1 and 2 in `scratch/v3_ch
 | F8 | Review 2 | `DATA_VERSION = "v3"` would label v2.1 results of `comparison.py` and `retraining.py` as v3 | minor | Yes, known before | `comparison.py`: `a49c9ae`. `retraining.py`: **owner decides**, see above |
 | F9 | Review 2 | The churn band test covers R1b only, R1a has no test | minor | Rejected as a defect: R1a is a result, measured in step 6. The pipeline prints it | – |
 | F10 | Review 2 | `AGENTS.md` says 29 checks (now 32) and lists payments without `refund_date` | minor | Yes | with the write-up, step 9 |
-| G1 | Reviews 5a and 5b | `comparison.py:439`: populations are not compared with the training build or with each other. Pointed at the build, both are scored, its test users included | blocking | Yes. Needs a wrong path, but then the result is wrong without a warning | |
-| G2 | Reviews 5a and 5b | `comparison.py:388`: a frozen file with one seed, another ensemble weight and no checksums is accepted | blocking | Yes. Needs an edited file; git shows that. Missing seeds and checksums can be refused cheaply | |
-| G3 | Review 5a | `comparison.py:419`: two scorings at the same time both run; after a failure before the first save the populations are scored again | blocking | Yes. Unlikely with one operator, and the scores are the same each time. Coordinator: minor | |
-| G4 | Reviews 5a and 5b | `comparison.py:446`: if saving the second population fails, the run can neither be finished nor repeated | important | Yes. The disk is 93% full, so this can happen | |
-| G5 | Reviews 5a and 5b | `comparison_report.py:309`: the report accepts raw data that does not belong to the scored users | blocking | Yes. It changes the group analysis and the reference (R5), not R2–R4 | |
-| G6 | Reviews 5a and 5b | `comparison.py:309`: without `--comparison v3`, v3 data is trained as v2.1, with the v2 waiver as its label | blocking | Yes. Needs `--output-dir` and a forgotten option. The implementer had named it | |
-| G7 | Reviews 5a and 5b | `comparison_report.py:468`: for v2.1, `--holdout-seeds 1001` replaces the saved results with those of one population | important | Yes. New with this change | |
-| G8 | Review 5a | `comparison_report.py:439`: MLflow gets the default number of resamples, not the one used | minor | Yes. No effect with the planned 10,000 | |
-| G9 | Review 5b | `test_comparison.py:530`: with the check for v3 data removed from `train` and `score`, all 58 tests pass | important | Yes, repeated by the coordinator | |
-| G10 | Review 5b | `test_comparison.py:467` cannot fail, `:427` repeats the function it checks | minor | By reading | |
+| G1 | Reviews 5a and 5b | `comparison.py:439`: populations are not compared with the training build or with each other. Pointed at the build, both are scored, its test users included | blocking | Yes. Needs a wrong path, but then the result is wrong without a warning | `33af59c` |
+| G2 | Reviews 5a and 5b | `comparison.py:388`: a frozen file with one seed, another ensemble weight and no checksums is accepted | blocking | Yes. Needs an edited file; git shows that. Missing seeds and checksums can be refused cheaply | `33af59c` |
+| G3 | Review 5a | `comparison.py:419`: two scorings at the same time both run; after a failure before the first save the populations are scored again | blocking | Yes. Unlikely with one operator, and the scores are the same each time. Coordinator: minor | `29d58ea` |
+| G4 | Reviews 5a and 5b | `comparison.py:446`: if saving the second population fails, the run can neither be finished nor repeated | important | Yes. The disk is 93% full, so this can happen | `29d58ea` |
+| G5 | Reviews 5a and 5b | `comparison_report.py:309`: the report accepts raw data that does not belong to the scored users | blocking | Yes. It changes the group analysis and the reference (R5), not R2–R4 | `7ed66f8` |
+| G6 | Reviews 5a and 5b | `comparison.py:309`: without `--comparison v3`, v3 data is trained as v2.1, with the v2 waiver as its label | blocking | Yes. Needs `--output-dir` and a forgotten option. The implementer had named it | `33af59c` |
+| G7 | Reviews 5a and 5b | `comparison_report.py:468`: for v2.1, `--holdout-seeds 1001` replaces the saved results with those of one population | important | Yes. New with this change | `7ed66f8` |
+| G8 | Review 5a | `comparison_report.py:439`: MLflow gets the default number of resamples, not the one used | minor | Yes. No effect with the planned 10,000 | `7ed66f8` |
+| G9 | Review 5b | `test_comparison.py:530`: with the check for v3 data removed from `train` and `score`, all 58 tests pass | important | Yes, repeated by the coordinator | `33af59c` |
+| G10 | Review 5b | `test_comparison.py:467` cannot fail, `:427` repeats the function it checks | minor | By reading | `7ed66f8` |
 | G11 | Review 5b | "Once" holds for each output folder, so v3 can be scored again with `--output-dir` | important | Yes. Accepted as it is: the option exists to repeat a finished run, as for v2.1 | – |
 
 ## Freeze
