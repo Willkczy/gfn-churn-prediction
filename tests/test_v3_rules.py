@@ -136,9 +136,12 @@ def collect_with_build(test_file: str, folder, without: str | None) -> subproces
 # ---------------------------------------------------------------------------
 
 def quality_by_week(sessions: pd.DataFrame) -> pd.DataFrame:
-    """The eight columns per (user_id, week_num), from sessions that ended by the cutoff."""
+    """The eight columns per (user_id, week_num), from sessions that ended before the cutoff.
+
+    Not at the cutoff: a session that starts at that moment may have ended it.
+    """
     start, end = sessions["start_time"], sessions["end_time"]
-    ended = sessions[(start >= OBS_START) & (start < CUTOFF) & (end <= CUTOFF)]
+    ended = sessions[(start >= OBS_START) & (start < CUTOFF) & (end < CUTOFF)]
     ended = ended.assign(
         week_num=(ended["start_time"] - OBS_START).dt.days // 7 + 1,
         bad_exit=ended["exit_type"].isin(["crash", "disconnect", "timeout"]).astype(float),
@@ -351,6 +354,7 @@ def _sessions(*rows) -> pd.DataFrame:
 def test_quality_uses_only_ended_sessions():
     sessions = _sessions(
         ("a", "2024-02-20 20:00", "2024-02-20 21:00"),
+        ("a", "2024-02-25 21:00", "2024-02-25 23:59:59", "crash"),
         ("a", "2024-02-25 22:00", "2024-02-26 00:00", "crash"),  # ends exactly at the cutoff
         ("a", "2024-02-25 23:00", "2024-02-26 00:01"),
         ("b", "2024-02-25 23:00", "2024-02-26 01:00"),  # the only one of its week
