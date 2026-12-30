@@ -95,6 +95,7 @@
   - [x] Known leak and generator bugs fixed, only users who still play are predicted, validator with 32 checks. Churn 13.56% of all users (band 13–18%) and 13.12–13.14% of the predicted ones (band 12–18%): both met
   - [x] Five models compared with 20 seeds on two new populations — `docs/model_comparison_v3.md`. The populations recommend different models (LSTM, XGBoost), so none is picked; LSTM and XGBoost on weekly values not separated. The M7 verdict stays **not met**
   - [x] `data/raw/` and `data/processed/` replaced with `v3` (2026-12-29, approved by the owner)
+- [x] README rewritten (2026-12-29, M11 step 5): results first, targets with their misses, limits of the data, a quick start that was run as written
 - [x] Phase 5: Experiment tracking (MLflow — pulled forward to before LSTM work, M3)
 - [x] M9: full-scale data run (200K users) — `docs/full_scale_run.md`. Spark needs no tuning, all 27 checks pass, churn 13.75%; four times the users (train and val) raise XGBoost's PR-AUC by 0.023, of which the training users alone give 0.016
 - [ ] Phase 6: AWS deployment — on hold by the owner (2026-12-26)

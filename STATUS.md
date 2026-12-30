@@ -29,7 +29,7 @@
 | Data `v3` and the comparison on it | Done 2026-12-29. AUC band **missed**, waived by the owner. The populations disagree, no model is picked |
 | M9 200K users | Done |
 | M10 AWS | **On hold** by the owner since 2026-12-26 |
-| M11 MLOps | Steps 1–3 done. Step 4 (CloudWatch) needs M10. Step 5 (README overhaul) is not approved |
+| M11 MLOps | Steps 1–3 and 5 (README) done. Step 4 (CloudWatch) needs M10 |
 
 ## Next
 The owner decides what comes next; see below. Known and not fixed in `v3`:
