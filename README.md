@@ -3,8 +3,8 @@
 [![CI](https://github.com/Willkczy/gfn-churn-prediction/actions/workflows/ci.yml/badge.svg?branch=develop)](https://github.com/Willkczy/gfn-churn-prediction/actions/workflows/ci.yml)
 
 Which players of a cloud gaming service will stop playing in the next two weeks? This project answers that from end to end:
-it generates the data, builds features with PySpark, trains XGBoost and an LSTM, compares them on new users, and tracks,
-monitors and retrains them locally.
+it generates the data, builds features with PySpark, trains XGBoost and an LSTM, and compares them on new users. Experiment
+tracking, drift reports and a retraining simulation run locally.
 
 **The data is synthetic,** modeled after a service like NVIDIA GeForce NOW. The results show how the pipeline and the models
 behave, not how real players do. Deployment on AWS is planned, not built.
