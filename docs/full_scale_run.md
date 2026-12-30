@@ -178,6 +178,9 @@ against 910 s). The quiet times were checked against the saved logs but not meas
 
 ## Reproduce
 
+The generator, the features and the dataset follow the rules of `v3` since 2026-12-29. For the numbers on this page, use a separate
+clone at commit `0f72681`. This was not tried.
+
 `.gitignore` does not cover `data/full/`, so do not `git add` it. Move it out of `data/` when you are done.
 
 ```bash

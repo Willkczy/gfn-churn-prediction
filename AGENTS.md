@@ -60,9 +60,10 @@ on it later.
 ## Data version
 The project's data version is **`v3`**. It missed its AUC band (0.9311 and 0.9365, band 0.85–0.93); the owner waived that on
 2026-12-29, which is not a pass. Every document that names `v3` as the current version says so in the same place.
-- `v3` is in `scratch/v3/` (`raw/`, `processed/`) on the owner's Mac and not in git.
-- `data/raw/` and `data/processed/` there still hold `v2` and `v2.1` until the owner replaces them. The `data` tests describe
-  `v3` and fail on that data, so set `GFN_DATA_DIR=scratch/v3`.
+- On the owner's Mac, `data/raw/` and `data/processed/` hold `v3` since 2026-12-29. It is not in git. `scratch/v3/` is the
+  read-only original with checksums.
+- The data before it, raw `v2` and processed `v2.1`, is in `scratch/v2.1/`, read only and with checksums. The `data` tests describe `v3`
+  and fail on it.
 - `GFN_DATA_DIR` is a folder with `raw/` and `processed/` that replaces `data/` everywhere except in the Spark pipeline. **Also as
   the default output:** with it set, data generation and the dataset pipeline overwrite that build unless told otherwise.
 - Phase 4, the drift report, the retraining simulation and the 200K run belong to `v2`/`v2.1` and were not repeated.
